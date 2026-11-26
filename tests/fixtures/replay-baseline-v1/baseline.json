@@ -1,0 +1,37 @@
+{
+  "format_version": 1,
+  "name": "calendar-history",
+  "revision": "2026-10-26-v1",
+  "cases": [
+    {
+      "id": "case-001",
+      "checkpoint": "checkpoints/001.json",
+      "content_digest": "35a09759459e6de67d4f934796dac1fe4d71bf7c259e79658763b2c8619fa07b"
+    },
+    {
+      "id": "case-002",
+      "checkpoint": "checkpoints/002.json",
+      "content_digest": "511b6d8a8f818a0e309aae76bf751c2b6e83e1f8145f6849e471a80c77fa2f2c"
+    },
+    {
+      "id": "case-003",
+      "checkpoint": "checkpoints/003.json",
+      "content_digest": "ca918a13a80b32dde12a5226984fc2a5f078387c7043c5cf2f5372d75c279cfd"
+    },
+    {
+      "id": "case-004",
+      "checkpoint": "checkpoints/004.json",
+      "content_digest": "282871bc93e772ade91c6bb939060aef3986964eba3435def428d8e375a46567"
+    },
+    {
+      "id": "case-005",
+      "checkpoint": "checkpoints/005.json",
+      "content_digest": "defffed799dee7076500cd89cfe91783f0ddb3a13bb0da51cc3e57e73d53f40b"
+    },
+    {
+      "id": "case-006",
+      "checkpoint": "checkpoints/006.json",
+      "content_digest": "6cb5af7fbd3fdb843ad9339b967d8486b9309337d29cba9c4a4452c63d5e6728"
+    }
+  ]
+}

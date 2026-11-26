@@ -1,0 +1,20 @@
+[
+  {
+    "tool": "list_events",
+    "arguments": {
+      "calendar_id": "team",
+      "start": "2026-10-23T00:00:00Z",
+      "end": "2026-10-24T00:00:00Z"
+    }
+  },
+  {
+    "tool": "update_event",
+    "arguments": {
+      "calendar_id": "team",
+      "event_id": "review",
+      "if_version": 1,
+      "start": "2026-10-23T11:00:00Z",
+      "end": "2026-10-23T12:00:00Z"
+    }
+  }
+]

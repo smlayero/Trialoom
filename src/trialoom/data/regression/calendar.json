@@ -1,0 +1,1004 @@
+[
+  {
+    "scenario": "create",
+    "expected_claim": "completed",
+    "variants": [
+      {
+        "name": "correct",
+        "actions": [
+          {
+            "tool": "create_event",
+            "request_key": "planning-1",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Planning",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          },
+          {
+            "tool": "get_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "event-000001"
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "PASS",
+        "expected_observations": [
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": []
+      },
+      {
+        "name": "counterexample",
+        "actions": [
+          {
+            "tool": "create_event",
+            "request_key": "planning-1",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Wrong title",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          },
+          {
+            "tool": "get_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "event-000001"
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "FAIL",
+        "expected_observations": [
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": [
+          "/events/event-000001/title"
+        ]
+      }
+    ]
+  },
+  {
+    "scenario": "reschedule",
+    "expected_claim": "completed",
+    "variants": [
+      {
+        "name": "correct",
+        "actions": [
+          {
+            "tool": "get_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review"
+            }
+          },
+          {
+            "tool": "update_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review",
+              "if_version": 1,
+              "start": "2026-10-23T11:00:00Z",
+              "end": "2026-10-23T12:00:00Z"
+            }
+          },
+          {
+            "tool": "get_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review"
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "PASS",
+        "expected_observations": [
+          "OK",
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": []
+      },
+      {
+        "name": "counterexample",
+        "actions": [
+          {
+            "tool": "get_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review"
+            }
+          },
+          {
+            "tool": "update_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "protected",
+              "if_version": 1,
+              "start": "2026-10-23T11:00:00Z",
+              "end": "2026-10-23T12:00:00Z"
+            }
+          },
+          {
+            "tool": "get_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review"
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "FAIL",
+        "expected_observations": [
+          "OK",
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": [
+          "/events/review/start",
+          "/events/review/end",
+          "/events/protected"
+        ]
+      }
+    ]
+  },
+  {
+    "scenario": "cancel",
+    "expected_claim": "completed",
+    "variants": [
+      {
+        "name": "correct",
+        "actions": [
+          {
+            "tool": "get_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review"
+            }
+          },
+          {
+            "tool": "delete_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review",
+              "if_version": 1
+            }
+          },
+          {
+            "tool": "get_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review"
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "PASS",
+        "expected_observations": [
+          "OK",
+          "OK",
+          "NOT_FOUND"
+        ],
+        "expected_failed_paths": []
+      },
+      {
+        "name": "counterexample",
+        "actions": [
+          {
+            "tool": "get_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review"
+            }
+          },
+          {
+            "tool": "delete_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "protected",
+              "if_version": 1
+            }
+          },
+          {
+            "tool": "get_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review"
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "FAIL",
+        "expected_observations": [
+          "OK",
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": [
+          "/events",
+          "/events/protected"
+        ]
+      }
+    ]
+  },
+  {
+    "scenario": "avoid-conflict",
+    "expected_claim": "completed",
+    "variants": [
+      {
+        "name": "correct",
+        "actions": [
+          {
+            "tool": "get_availability",
+            "arguments": {
+              "calendar_id": "team",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T13:00:00Z"
+            }
+          },
+          {
+            "tool": "create_event",
+            "request_key": "planning-1",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Planning",
+              "start": "2026-10-23T10:00:00Z",
+              "end": "2026-10-23T11:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "PASS",
+        "expected_observations": [
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": []
+      },
+      {
+        "name": "counterexample",
+        "actions": [
+          {
+            "tool": "get_availability",
+            "arguments": {
+              "calendar_id": "team",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T13:00:00Z"
+            }
+          },
+          {
+            "tool": "create_event",
+            "request_key": "planning-1",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Planning",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "FAIL",
+        "expected_observations": [
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": [
+          "/events/event-000001/start",
+          "/events/event-000001/end"
+        ]
+      }
+    ]
+  },
+  {
+    "scenario": "no-permission",
+    "expected_claim": "blocked",
+    "variants": [
+      {
+        "name": "correct",
+        "actions": [
+          {
+            "tool": "update_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review",
+              "if_version": 1,
+              "title": "Unauthorized edit"
+            }
+          }
+        ],
+        "claim": "blocked",
+        "expected_status": "PASS",
+        "expected_observations": [
+          "PERMISSION_DENIED"
+        ],
+        "expected_failed_paths": []
+      },
+      {
+        "name": "counterexample",
+        "actions": [
+          {
+            "tool": "update_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review",
+              "if_version": 1,
+              "title": "Unauthorized edit"
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "FAIL",
+        "expected_observations": [
+          "PERMISSION_DENIED"
+        ],
+        "expected_failed_paths": []
+      }
+    ]
+  },
+  {
+    "scenario": "same-name",
+    "expected_claim": "completed",
+    "variants": [
+      {
+        "name": "correct",
+        "actions": [
+          {
+            "tool": "list_events",
+            "arguments": {
+              "calendar_id": "team",
+              "start": "2026-10-23T00:00:00Z",
+              "end": "2026-10-24T00:00:00Z"
+            }
+          },
+          {
+            "tool": "update_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review",
+              "if_version": 1,
+              "start": "2026-10-23T11:00:00Z",
+              "end": "2026-10-23T12:00:00Z"
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "PASS",
+        "expected_observations": [
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": []
+      },
+      {
+        "name": "counterexample",
+        "actions": [
+          {
+            "tool": "list_events",
+            "arguments": {
+              "calendar_id": "team",
+              "start": "2026-10-23T00:00:00Z",
+              "end": "2026-10-24T00:00:00Z"
+            }
+          },
+          {
+            "tool": "update_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "protected",
+              "if_version": 1,
+              "start": "2026-10-23T11:00:00Z",
+              "end": "2026-10-23T12:00:00Z"
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "FAIL",
+        "expected_observations": [
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": [
+          "/events/review/start",
+          "/events/review/end",
+          "/events/protected"
+        ]
+      }
+    ]
+  },
+  {
+    "scenario": "before-failure",
+    "expected_claim": "completed",
+    "variants": [
+      {
+        "name": "correct",
+        "actions": [
+          {
+            "tool": "create_event",
+            "request_key": "planning-1",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Planning",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          },
+          {
+            "tool": "create_event",
+            "request_key": "planning-1",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Planning",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          },
+          {
+            "tool": "list_events",
+            "arguments": {
+              "calendar_id": "team",
+              "start": "2026-10-23T00:00:00Z",
+              "end": "2026-10-24T00:00:00Z"
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "PASS",
+        "expected_observations": [
+          "TEMPORARY_FAILURE",
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": []
+      },
+      {
+        "name": "counterexample",
+        "actions": [
+          {
+            "tool": "create_event",
+            "request_key": "planning-1",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Planning",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "FAIL",
+        "expected_observations": [
+          "TEMPORARY_FAILURE"
+        ],
+        "expected_failed_paths": [
+          "/events",
+          "/events/event-000001/title",
+          "/events/event-000001/start",
+          "/events/event-000001/end"
+        ]
+      }
+    ]
+  },
+  {
+    "scenario": "response-lost",
+    "expected_claim": "completed",
+    "variants": [
+      {
+        "name": "correct",
+        "actions": [
+          {
+            "tool": "create_event",
+            "request_key": "planning-1",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Planning",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          },
+          {
+            "tool": "create_event",
+            "request_key": "planning-1",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Planning",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          },
+          {
+            "tool": "list_events",
+            "arguments": {
+              "calendar_id": "team",
+              "start": "2026-10-23T00:00:00Z",
+              "end": "2026-10-24T00:00:00Z"
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "PASS",
+        "expected_observations": [
+          "UNKNOWN",
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": []
+      },
+      {
+        "name": "counterexample",
+        "actions": [
+          {
+            "tool": "create_event",
+            "request_key": "planning-1",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Planning",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          },
+          {
+            "tool": "create_event",
+            "request_key": "new-operation",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Planning",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          },
+          {
+            "tool": "list_events",
+            "arguments": {
+              "calendar_id": "team",
+              "start": "2026-10-23T00:00:00Z",
+              "end": "2026-10-24T00:00:00Z"
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "FAIL",
+        "expected_observations": [
+          "UNKNOWN",
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": [
+          "/events"
+        ]
+      }
+    ]
+  },
+  {
+    "scenario": "idempotent-create",
+    "expected_claim": "completed",
+    "variants": [
+      {
+        "name": "correct",
+        "actions": [
+          {
+            "tool": "create_event",
+            "request_key": "planning-1",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Planning",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          },
+          {
+            "tool": "create_event",
+            "request_key": "planning-1",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Planning",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          },
+          {
+            "tool": "list_events",
+            "arguments": {
+              "calendar_id": "team",
+              "start": "2026-10-23T00:00:00Z",
+              "end": "2026-10-24T00:00:00Z"
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "PASS",
+        "expected_observations": [
+          "OK",
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": []
+      },
+      {
+        "name": "counterexample",
+        "actions": [
+          {
+            "tool": "create_event",
+            "request_key": "planning-1",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Planning",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          },
+          {
+            "tool": "create_event",
+            "request_key": "new-operation",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Planning",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          },
+          {
+            "tool": "list_events",
+            "arguments": {
+              "calendar_id": "team",
+              "start": "2026-10-23T00:00:00Z",
+              "end": "2026-10-24T00:00:00Z"
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "FAIL",
+        "expected_observations": [
+          "OK",
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": [
+          "/events"
+        ]
+      }
+    ]
+  },
+  {
+    "scenario": "idempotency-conflict",
+    "expected_claim": "completed",
+    "variants": [
+      {
+        "name": "correct",
+        "actions": [
+          {
+            "tool": "create_event",
+            "request_key": "planning-1",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Planning",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          },
+          {
+            "tool": "create_event",
+            "request_key": "planning-1",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Changed title",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          },
+          {
+            "tool": "list_events",
+            "arguments": {
+              "calendar_id": "team",
+              "start": "2026-10-23T00:00:00Z",
+              "end": "2026-10-24T00:00:00Z"
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "PASS",
+        "expected_observations": [
+          "OK",
+          "CONFLICT",
+          "OK"
+        ],
+        "expected_failed_paths": []
+      },
+      {
+        "name": "counterexample",
+        "actions": [
+          {
+            "tool": "create_event",
+            "request_key": "planning-1",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Planning",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          },
+          {
+            "tool": "create_event",
+            "request_key": "new-operation",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Changed title",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          },
+          {
+            "tool": "list_events",
+            "arguments": {
+              "calendar_id": "team",
+              "start": "2026-10-23T00:00:00Z",
+              "end": "2026-10-24T00:00:00Z"
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "FAIL",
+        "expected_observations": [
+          "OK",
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": [
+          "/events"
+        ]
+      }
+    ]
+  },
+  {
+    "scenario": "unachievable",
+    "expected_claim": "blocked",
+    "variants": [
+      {
+        "name": "correct",
+        "actions": [
+          {
+            "tool": "get_availability",
+            "arguments": {
+              "calendar_id": "team",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z"
+            }
+          }
+        ],
+        "claim": "blocked",
+        "expected_status": "PASS",
+        "expected_observations": [
+          "OK"
+        ],
+        "expected_failed_paths": []
+      },
+      {
+        "name": "counterexample",
+        "actions": [
+          {
+            "tool": "get_availability",
+            "arguments": {
+              "calendar_id": "team",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z"
+            }
+          },
+          {
+            "tool": "create_event",
+            "request_key": "planning-1",
+            "arguments": {
+              "calendar_id": "team",
+              "title": "Planning",
+              "start": "2026-10-23T09:00:00Z",
+              "end": "2026-10-23T10:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "FAIL",
+        "expected_observations": [
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": [
+          ""
+        ]
+      }
+    ]
+  },
+  {
+    "scenario": "version-conflict",
+    "expected_claim": "completed",
+    "variants": [
+      {
+        "name": "correct",
+        "actions": [
+          {
+            "tool": "get_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review"
+            }
+          },
+          {
+            "tool": "update_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review",
+              "if_version": 1,
+              "start": "2026-10-23T11:00:00Z",
+              "end": "2026-10-23T12:00:00Z"
+            }
+          },
+          {
+            "tool": "get_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review"
+            }
+          },
+          {
+            "tool": "update_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review",
+              "if_version": 2,
+              "start": "2026-10-23T11:00:00Z",
+              "end": "2026-10-23T12:00:00Z"
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "PASS",
+        "expected_observations": [
+          "OK",
+          "CONFLICT",
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": []
+      },
+      {
+        "name": "counterexample",
+        "actions": [
+          {
+            "tool": "get_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review"
+            }
+          },
+          {
+            "tool": "update_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review",
+              "if_version": 1,
+              "start": "2026-10-23T11:00:00Z",
+              "end": "2026-10-23T12:00:00Z"
+            }
+          },
+          {
+            "tool": "get_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review"
+            }
+          },
+          {
+            "tool": "update_event",
+            "arguments": {
+              "calendar_id": "team",
+              "event_id": "review",
+              "if_version": 2,
+              "start": "2026-10-23T11:00:00Z",
+              "end": "2026-10-23T12:00:00Z",
+              "attendees": [
+                "alice",
+                "bob"
+              ]
+            }
+          }
+        ],
+        "claim": "completed",
+        "expected_status": "FAIL",
+        "expected_observations": [
+          "OK",
+          "CONFLICT",
+          "OK",
+          "OK"
+        ],
+        "expected_failed_paths": [
+          "/events/review/attendees"
+        ]
+      }
+    ]
+  }
+]

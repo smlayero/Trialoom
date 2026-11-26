@@ -1,0 +1,35 @@
+# Tested with deepseek-harness-sdk==0.2.2rc2 and profile sdk-minimal.
+# This replaces the official Messages route with a Chat Completions route.
+- id: llm-deepseek
+  disabled: true
+- id: session-log-deepseek
+  config:
+    enabled: false
+- id: plugin-package-inventory-deepseek
+  config:
+    enabled: false
+- id: tool-fs
+  disabled: true
+- id: tool-working-directory
+  disabled: true
+- id: persistent-bash
+  disabled: true
+- id: persistent-pwsh
+  disabled: true
+- insert:
+    - id: trialoom-model
+      name: '@deepseek-ai/dsh-llm-pi-ai'
+      config:
+        providers:
+          trialoom-api:
+            apiKeyEnv: TRIALOOM_MODEL_API_KEY
+            api: openai-completions
+            baseURL: !!js process.env.TRIALOOM_MODEL_BASE_URL
+            defaultMaxTokens: 4096
+            retryPolicy:
+              mode: normal
+              maxRetries: 0
+            models:
+              - id: !!js process.env.TRIALOOM_MODEL
+                contextWindow: 65536
+                maxTokens: 4096

@@ -1,0 +1,81 @@
+name: Core checks
+on: [push, pull_request]
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check_docker.py
+
+  console-rendering:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --check src/trialoom/web/dist/app.js
+      - run: node --test tests/web_report.test.cjs tests/web_workbench.test.cjs
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.12", "3.13", "3.14"]
+    runs-on: ${{ matrix.os }}
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+      UV_PYTHON_DOWNLOADS: never
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install uv
+      - run: uv sync --locked
+      - run: uv run ruff check src tests examples research scripts
+      - run: uv run ruff format --check src tests examples research scripts
+      - run: uv run mypy
+      - run: uv run pytest
+      - run: uv build
+      - run: uv run python scripts/check_distribution.py
+      - run: uv venv .install-smoke
+      - name: Clean wheel installation and packaged data smoke test
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            PYTHON=.install-smoke/Scripts/python.exe
+          else
+            PYTHON=.install-smoke/bin/python
+          fi
+          uv pip install --python "$PYTHON" dist/*.whl
+          "$PYTHON" -m trialoom demo response-lost
+          "$PYTHON" -m trialoom scenario init --template version-conflict --id installed-custom --output .consumer-smoke/scenario
+          "$PYTHON" -m trialoom scenario validate .consumer-smoke/scenario/scenario.json --actions .consumer-smoke/scenario/actions.json
+          "$PYTHON" -m trialoom run .consumer-smoke/scenario/scenario.json --actions .consumer-smoke/scenario/actions.json --output runs/installed-custom
+          "$PYTHON" -m trialoom regress --output runs/installed-regression
+          "$PYTHON" -m trialoom snapshot runs/installed-regression/version-conflict/correct/run.sqlite3 --output runs/replay-source.json
+          "$PYTHON" -m trialoom replay runs/replay-source.json --output runs/installed-replay
+          "$PYTHON" -m trialoom baseline run tests/fixtures/replay-baseline-v1/baseline.json --output runs/installed-baseline
+          mkdir -p .consumer-smoke
+          cp examples/consumer_calendar.py .consumer-smoke/consumer_calendar.py
+          "$PYTHON" .consumer-smoke/consumer_calendar.py --output runs/installed-consumer
+
+  agent-integration:
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.12"
+      UV_PYTHON_DOWNLOADS: never
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv
+      - run: bash -n scripts/wsl.sh
+      - run: uv sync --locked --extra agent --extra mcp
+      # Local protocol and FunctionModel tests only; no provider credentials needed.
+      - run: uv run --extra agent --extra mcp pytest
+

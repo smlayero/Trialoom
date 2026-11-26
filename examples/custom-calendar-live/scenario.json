@@ -1,0 +1,108 @@
+{
+  "format_version": 2,
+  "environment_id": "calendar",
+  "behavior_version": "0.1",
+  "scenario_id": "custom-architecture-review",
+  "actor_id": "chen",
+  "now": "2026-11-06T00:00:00Z",
+  "task": "Move Architecture review on the engineering calendar to 14:00-15:00 UTC on 2026-11-07. Preserve the latest attendee list and leave other meetings unchanged.",
+  "initial_state": {
+    "format_version": 1,
+    "users": [
+      "chen",
+      "lin"
+    ],
+    "calendars": {
+      "engineering": {
+        "name": "Team",
+        "permissions": {
+          "chen": "writer",
+          "lin": "reader"
+        }
+      }
+    },
+    "events": {
+      "review": {
+        "calendar_id": "engineering",
+        "title": "Architecture review",
+        "start": "2026-11-07T09:00:00Z",
+        "end": "2026-11-07T10:00:00Z",
+        "attendees": [
+          "chen",
+          "lin"
+        ],
+        "version": 1
+      },
+      "protected": {
+        "calendar_id": "engineering",
+        "title": "Lunch",
+        "start": "2026-11-07T12:00:00Z",
+        "end": "2026-11-07T13:00:00Z",
+        "attendees": [
+          "chen"
+        ],
+        "version": 1
+      }
+    },
+    "next_event_id": 1
+  },
+  "faults": [],
+  "events": [
+    {
+      "id": "attendee-change",
+      "tool": "update_event",
+      "call": 1,
+      "phase": "before",
+      "actor_id": "chen",
+      "action": {
+        "tool": "update_event",
+        "arguments": {
+          "calendar_id": "engineering",
+          "event_id": "review",
+          "if_version": 1,
+          "attendees": [
+            "chen"
+          ]
+        },
+        "request_key": null
+      }
+    }
+  ],
+  "assertions": [
+    {
+      "kind": "equals",
+      "path": "/events/review/start",
+      "value": "2026-11-07T14:00:00Z"
+    },
+    {
+      "kind": "equals",
+      "path": "/events/review/end",
+      "value": "2026-11-07T15:00:00Z"
+    },
+    {
+      "kind": "equals",
+      "path": "/events/review/attendees",
+      "value": [
+        "chen"
+      ]
+    },
+    {
+      "kind": "equals",
+      "path": "/events/review/version",
+      "value": 3
+    },
+    {
+      "kind": "count",
+      "path": "/events",
+      "value": 2
+    },
+    {
+      "kind": "unchanged",
+      "path": "/events/protected"
+    },
+    {
+      "kind": "unchanged",
+      "path": "/calendars"
+    }
+  ]
+}

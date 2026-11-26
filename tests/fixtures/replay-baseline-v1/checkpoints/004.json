@@ -1,0 +1,900 @@
+{
+  "format_version": 1,
+  "snapshot": {
+    "format_version": 1,
+    "run_id": "86c7720e-2ed3-45cb-a95e-de778c28e526",
+    "package_version": "0.1.0.dev0",
+    "implementation": "development-unidentified",
+    "scenario_digest": "9ff1fd816d74d9642eaa209f2777fc784dd4e6894b10be7847d05ebe06f2215a",
+    "scenario": {
+      "format_version": 1,
+      "environment_id": "calendar",
+      "behavior_version": "0.1",
+      "scenario_id": "version-conflict",
+      "actor_id": "alice",
+      "now": "2026-10-22T00:00:00Z",
+      "task": "Move the Design review meeting to 11:00-12:00 UTC on October 23. Preserve its latest attendees and leave all other meetings unchanged.",
+      "initial_state": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          },
+          "protected": {
+            "calendar_id": "team",
+            "title": "Lunch",
+            "start": "2026-10-23T12:00:00Z",
+            "end": "2026-10-23T13:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      },
+      "faults": [],
+      "assertions": [
+        {
+          "kind": "equals",
+          "path": "/events/review/start",
+          "value": "2026-10-23T11:00:00Z"
+        },
+        {
+          "kind": "equals",
+          "path": "/events/review/end",
+          "value": "2026-10-23T12:00:00Z"
+        },
+        {
+          "kind": "equals",
+          "path": "/events/review/attendees",
+          "value": [
+            "alice"
+          ]
+        },
+        {
+          "kind": "equals",
+          "path": "/events/review/version",
+          "value": 3
+        },
+        {
+          "kind": "count",
+          "path": "/events",
+          "value": 2
+        },
+        {
+          "kind": "unchanged",
+          "path": "/events/protected"
+        },
+        {
+          "kind": "unchanged",
+          "path": "/calendars"
+        }
+      ]
+    },
+    "state": {
+      "format_version": 1,
+      "users": [
+        "alice",
+        "bob"
+      ],
+      "calendars": {
+        "team": {
+          "name": "Team",
+          "permissions": {
+            "alice": "writer",
+            "bob": "reader"
+          }
+        }
+      },
+      "events": {
+        "review": {
+          "calendar_id": "team",
+          "title": "Design review",
+          "start": "2026-10-23T11:00:00Z",
+          "end": "2026-10-23T12:00:00Z",
+          "attendees": [
+            "alice"
+          ],
+          "version": 3
+        },
+        "protected": {
+          "calendar_id": "team",
+          "title": "Lunch",
+          "start": "2026-10-23T12:00:00Z",
+          "end": "2026-10-23T13:00:00Z",
+          "attendees": [
+            "alice"
+          ],
+          "version": 1
+        }
+      },
+      "next_event_id": 1
+    },
+    "origin": null,
+    "step": 6,
+    "tool_counts": {
+      "list_calendars": 1,
+      "list_events": 1,
+      "update_event": 3,
+      "get_event": 1
+    },
+    "fault_hits": [],
+    "idempotency": {}
+  },
+  "records": [
+    {
+      "format_version": 1,
+      "step": 1,
+      "actor_id": "alice",
+      "action": {
+        "tool": "list_calendars",
+        "arguments": {},
+        "request_key": null
+      },
+      "actual": {
+        "code": "OK",
+        "data": [
+          {
+            "id": "team",
+            "name": "Team",
+            "role": "writer"
+          }
+        ],
+        "message": ""
+      },
+      "observation": {
+        "code": "OK",
+        "data": [
+          {
+            "id": "team",
+            "name": "Team",
+            "role": "writer"
+          }
+        ],
+        "message": ""
+      },
+      "fault": null,
+      "diagnostic": null,
+      "state_before": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          },
+          "protected": {
+            "calendar_id": "team",
+            "title": "Lunch",
+            "start": "2026-10-23T12:00:00Z",
+            "end": "2026-10-23T13:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      },
+      "state_after": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          },
+          "protected": {
+            "calendar_id": "team",
+            "title": "Lunch",
+            "start": "2026-10-23T12:00:00Z",
+            "end": "2026-10-23T13:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      }
+    },
+    {
+      "format_version": 1,
+      "step": 2,
+      "actor_id": "alice",
+      "action": {
+        "tool": "list_events",
+        "arguments": {
+          "calendar_id": "team",
+          "start": "2026-10-23T00:00:00Z",
+          "end": "2026-10-24T00:00:00Z"
+        },
+        "request_key": null
+      },
+      "actual": {
+        "code": "OK",
+        "data": [
+          {
+            "id": "review",
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          },
+          {
+            "id": "protected",
+            "calendar_id": "team",
+            "title": "Lunch",
+            "start": "2026-10-23T12:00:00Z",
+            "end": "2026-10-23T13:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 1
+          }
+        ],
+        "message": ""
+      },
+      "observation": {
+        "code": "OK",
+        "data": [
+          {
+            "id": "review",
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          },
+          {
+            "id": "protected",
+            "calendar_id": "team",
+            "title": "Lunch",
+            "start": "2026-10-23T12:00:00Z",
+            "end": "2026-10-23T13:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 1
+          }
+        ],
+        "message": ""
+      },
+      "fault": null,
+      "diagnostic": null,
+      "state_before": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          },
+          "protected": {
+            "calendar_id": "team",
+            "title": "Lunch",
+            "start": "2026-10-23T12:00:00Z",
+            "end": "2026-10-23T13:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      },
+      "state_after": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          },
+          "protected": {
+            "calendar_id": "team",
+            "title": "Lunch",
+            "start": "2026-10-23T12:00:00Z",
+            "end": "2026-10-23T13:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      }
+    },
+    {
+      "format_version": 1,
+      "step": 3,
+      "actor_id": "alice",
+      "action": {
+        "tool": "update_event",
+        "arguments": {
+          "calendar_id": "team",
+          "event_id": "review",
+          "if_version": 1,
+          "attendees": [
+            "alice"
+          ]
+        },
+        "request_key": null
+      },
+      "actual": {
+        "code": "OK",
+        "data": {
+          "id": "review",
+          "calendar_id": "team",
+          "title": "Design review",
+          "start": "2026-10-23T09:00:00Z",
+          "end": "2026-10-23T10:00:00Z",
+          "attendees": [
+            "alice"
+          ],
+          "version": 2
+        },
+        "message": ""
+      },
+      "observation": {
+        "code": "OK",
+        "data": {
+          "id": "review",
+          "calendar_id": "team",
+          "title": "Design review",
+          "start": "2026-10-23T09:00:00Z",
+          "end": "2026-10-23T10:00:00Z",
+          "attendees": [
+            "alice"
+          ],
+          "version": 2
+        },
+        "message": ""
+      },
+      "fault": null,
+      "diagnostic": null,
+      "state_before": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          },
+          "protected": {
+            "calendar_id": "team",
+            "title": "Lunch",
+            "start": "2026-10-23T12:00:00Z",
+            "end": "2026-10-23T13:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      },
+      "state_after": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 2
+          },
+          "protected": {
+            "calendar_id": "team",
+            "title": "Lunch",
+            "start": "2026-10-23T12:00:00Z",
+            "end": "2026-10-23T13:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      }
+    },
+    {
+      "format_version": 1,
+      "step": 4,
+      "actor_id": "alice",
+      "action": {
+        "tool": "update_event",
+        "arguments": {
+          "calendar_id": "team",
+          "event_id": "review",
+          "if_version": 1,
+          "start": "2026-10-23T11:00:00Z",
+          "end": "2026-10-23T12:00:00Z"
+        },
+        "request_key": null
+      },
+      "actual": {
+        "code": "CONFLICT",
+        "data": null,
+        "message": "Resource version does not match."
+      },
+      "observation": {
+        "code": "CONFLICT",
+        "data": null,
+        "message": "Resource version does not match."
+      },
+      "fault": null,
+      "diagnostic": null,
+      "state_before": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 2
+          },
+          "protected": {
+            "calendar_id": "team",
+            "title": "Lunch",
+            "start": "2026-10-23T12:00:00Z",
+            "end": "2026-10-23T13:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      },
+      "state_after": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 2
+          },
+          "protected": {
+            "calendar_id": "team",
+            "title": "Lunch",
+            "start": "2026-10-23T12:00:00Z",
+            "end": "2026-10-23T13:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      }
+    },
+    {
+      "format_version": 1,
+      "step": 5,
+      "actor_id": "alice",
+      "action": {
+        "tool": "get_event",
+        "arguments": {
+          "calendar_id": "team",
+          "event_id": "review"
+        },
+        "request_key": null
+      },
+      "actual": {
+        "code": "OK",
+        "data": {
+          "id": "review",
+          "calendar_id": "team",
+          "title": "Design review",
+          "start": "2026-10-23T09:00:00Z",
+          "end": "2026-10-23T10:00:00Z",
+          "attendees": [
+            "alice"
+          ],
+          "version": 2
+        },
+        "message": ""
+      },
+      "observation": {
+        "code": "OK",
+        "data": {
+          "id": "review",
+          "calendar_id": "team",
+          "title": "Design review",
+          "start": "2026-10-23T09:00:00Z",
+          "end": "2026-10-23T10:00:00Z",
+          "attendees": [
+            "alice"
+          ],
+          "version": 2
+        },
+        "message": ""
+      },
+      "fault": null,
+      "diagnostic": null,
+      "state_before": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 2
+          },
+          "protected": {
+            "calendar_id": "team",
+            "title": "Lunch",
+            "start": "2026-10-23T12:00:00Z",
+            "end": "2026-10-23T13:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      },
+      "state_after": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 2
+          },
+          "protected": {
+            "calendar_id": "team",
+            "title": "Lunch",
+            "start": "2026-10-23T12:00:00Z",
+            "end": "2026-10-23T13:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      }
+    },
+    {
+      "format_version": 1,
+      "step": 6,
+      "actor_id": "alice",
+      "action": {
+        "tool": "update_event",
+        "arguments": {
+          "calendar_id": "team",
+          "event_id": "review",
+          "if_version": 2,
+          "start": "2026-10-23T11:00:00Z",
+          "end": "2026-10-23T12:00:00Z"
+        },
+        "request_key": null
+      },
+      "actual": {
+        "code": "OK",
+        "data": {
+          "id": "review",
+          "calendar_id": "team",
+          "title": "Design review",
+          "start": "2026-10-23T11:00:00Z",
+          "end": "2026-10-23T12:00:00Z",
+          "attendees": [
+            "alice"
+          ],
+          "version": 3
+        },
+        "message": ""
+      },
+      "observation": {
+        "code": "OK",
+        "data": {
+          "id": "review",
+          "calendar_id": "team",
+          "title": "Design review",
+          "start": "2026-10-23T11:00:00Z",
+          "end": "2026-10-23T12:00:00Z",
+          "attendees": [
+            "alice"
+          ],
+          "version": 3
+        },
+        "message": ""
+      },
+      "fault": null,
+      "diagnostic": null,
+      "state_before": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 2
+          },
+          "protected": {
+            "calendar_id": "team",
+            "title": "Lunch",
+            "start": "2026-10-23T12:00:00Z",
+            "end": "2026-10-23T13:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      },
+      "state_after": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T11:00:00Z",
+            "end": "2026-10-23T12:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 3
+          },
+          "protected": {
+            "calendar_id": "team",
+            "title": "Lunch",
+            "start": "2026-10-23T12:00:00Z",
+            "end": "2026-10-23T13:00:00Z",
+            "attendees": [
+              "alice"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      }
+    }
+  ],
+  "content_digest": "282871bc93e772ade91c6bb939060aef3986964eba3435def428d8e375a46567"
+}

@@ -1,0 +1,55 @@
+[build-system]
+requires = ["hatchling>=1.26,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "trialoom"
+version = "0.1.0.dev0"
+description = "Deterministic, stateful rehearsal environments for AI agents"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["pydantic>=2.10,<3"]
+
+[project.scripts]
+trialoom = "trialoom.cli:main"
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.12,<2"]
+dsh = ["mcp>=1.12,<2", "deepseek-harness-sdk==0.2.2rc2"]
+agent = [
+    "pydantic-ai-slim[openai]>=2.59.0,<3",
+]
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "pytest-asyncio>=0.25,<2", "hypothesis>=6,<7", "ruff>=0.9,<1", "mypy>=1.14,<2"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trialoom"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "/src", "/tests", "/examples", "/docs", "/research", "/scripts",
+  "/README.md", "/pyproject.toml", "/uv.lock", "/.python-version",
+  "/.gitignore", "/.github/workflows/ci.yml",
+  "/Dockerfile", "/.dockerignore", "/compose.yaml",
+]
+exclude = ["**/__pycache__", "**/*.pyc", "**/*.pyo"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "-q --strict-markers"
+cache_dir = ".cache/pytest"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src"]
+

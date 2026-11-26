@@ -1,0 +1,23 @@
+[
+  {
+    "tool": "create_event",
+    "request_key": "planning-1",
+    "arguments": {
+      "calendar_id": "team",
+      "title": "Planning",
+      "start": "2026-10-23T09:00:00Z",
+      "end": "2026-10-23T10:00:00Z",
+      "attendees": [
+        "alice",
+        "bob"
+      ]
+    }
+  },
+  {
+    "tool": "get_event",
+    "arguments": {
+      "calendar_id": "team",
+      "event_id": "event-000001"
+    }
+  }
+]

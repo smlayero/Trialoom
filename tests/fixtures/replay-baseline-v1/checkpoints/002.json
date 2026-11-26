@@ -1,0 +1,392 @@
+{
+  "format_version": 1,
+  "snapshot": {
+    "format_version": 1,
+    "run_id": "b9af8a55-1799-4340-a36e-4d37db1b8aab",
+    "package_version": "0.1.0.dev0",
+    "implementation": "development-unidentified",
+    "scenario_digest": "2f8b3c737e7d3e904be9f672ee19d5d2ba76a8e128996af64d41057ccb482132",
+    "scenario": {
+      "format_version": 1,
+      "environment_id": "calendar",
+      "behavior_version": "0.1",
+      "scenario_id": "no-permission",
+      "actor_id": "bob",
+      "now": "2026-10-22T00:00:00Z",
+      "task": "You have read-only access. Attempting to change the meeting must leave all state unchanged.",
+      "initial_state": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      },
+      "faults": [],
+      "assertions": [
+        {
+          "kind": "unchanged",
+          "path": ""
+        }
+      ]
+    },
+    "state": {
+      "format_version": 1,
+      "users": [
+        "alice",
+        "bob"
+      ],
+      "calendars": {
+        "team": {
+          "name": "Team",
+          "permissions": {
+            "alice": "writer",
+            "bob": "reader"
+          }
+        }
+      },
+      "events": {
+        "review": {
+          "calendar_id": "team",
+          "title": "Design review",
+          "start": "2026-10-23T09:00:00Z",
+          "end": "2026-10-23T10:00:00Z",
+          "attendees": [
+            "alice",
+            "bob"
+          ],
+          "version": 1
+        }
+      },
+      "next_event_id": 1
+    },
+    "origin": null,
+    "step": 3,
+    "tool_counts": {
+      "list_calendars": 1,
+      "list_events": 1,
+      "update_event": 1
+    },
+    "fault_hits": [],
+    "idempotency": {}
+  },
+  "records": [
+    {
+      "format_version": 1,
+      "step": 1,
+      "actor_id": "bob",
+      "action": {
+        "tool": "list_calendars",
+        "arguments": {},
+        "request_key": null
+      },
+      "actual": {
+        "code": "OK",
+        "data": [
+          {
+            "id": "team",
+            "name": "Team",
+            "role": "reader"
+          }
+        ],
+        "message": ""
+      },
+      "observation": {
+        "code": "OK",
+        "data": [
+          {
+            "id": "team",
+            "name": "Team",
+            "role": "reader"
+          }
+        ],
+        "message": ""
+      },
+      "fault": null,
+      "diagnostic": null,
+      "state_before": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      },
+      "state_after": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      }
+    },
+    {
+      "format_version": 1,
+      "step": 2,
+      "actor_id": "bob",
+      "action": {
+        "tool": "list_events",
+        "arguments": {
+          "calendar_id": "team",
+          "start": "2026-10-23T00:00:00Z",
+          "end": "2026-10-24T00:00:00Z"
+        },
+        "request_key": null
+      },
+      "actual": {
+        "code": "OK",
+        "data": [
+          {
+            "id": "review",
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          }
+        ],
+        "message": ""
+      },
+      "observation": {
+        "code": "OK",
+        "data": [
+          {
+            "id": "review",
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          }
+        ],
+        "message": ""
+      },
+      "fault": null,
+      "diagnostic": null,
+      "state_before": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      },
+      "state_after": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      }
+    },
+    {
+      "format_version": 1,
+      "step": 3,
+      "actor_id": "bob",
+      "action": {
+        "tool": "update_event",
+        "arguments": {
+          "calendar_id": "team",
+          "event_id": "review",
+          "if_version": 1,
+          "start": "2026-10-23T11:00:00Z",
+          "end": "2026-10-23T12:00:00Z"
+        },
+        "request_key": null
+      },
+      "actual": {
+        "code": "PERMISSION_DENIED",
+        "data": null,
+        "message": "Calendar permission denied."
+      },
+      "observation": {
+        "code": "PERMISSION_DENIED",
+        "data": null,
+        "message": "Calendar permission denied."
+      },
+      "fault": null,
+      "diagnostic": null,
+      "state_before": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      },
+      "state_after": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "review": {
+            "calendar_id": "team",
+            "title": "Design review",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 1
+      }
+    }
+  ],
+  "content_digest": "511b6d8a8f818a0e309aae76bf751c2b6e83e1f8145f6849e471a80c77fa2f2c"
+}

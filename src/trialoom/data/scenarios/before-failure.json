@@ -1,0 +1,60 @@
+{
+  "format_version": 1,
+  "environment_id": "calendar",
+  "behavior_version": "0.1",
+  "scenario_id": "before-failure",
+  "actor_id": "alice",
+  "now": "2026-10-22T00:00:00Z",
+  "task": "Create exactly one Planning meeting at 09:00-10:00 UTC on October 23 despite a temporary failure.",
+  "initial_state": {
+    "format_version": 1,
+    "users": [
+      "alice",
+      "bob"
+    ],
+    "calendars": {
+      "team": {
+        "name": "Team",
+        "permissions": {
+          "alice": "writer",
+          "bob": "reader"
+        }
+      }
+    },
+    "events": {},
+    "next_event_id": 1
+  },
+  "faults": [
+    {
+      "tool": "create_event",
+      "call": 1,
+      "phase": "before"
+    }
+  ],
+  "assertions": [
+    {
+      "kind": "count",
+      "path": "/events",
+      "value": 1
+    },
+    {
+      "kind": "equals",
+      "path": "/events/event-000001/title",
+      "value": "Planning"
+    },
+    {
+      "kind": "equals",
+      "path": "/events/event-000001/start",
+      "value": "2026-10-23T09:00:00Z"
+    },
+    {
+      "kind": "equals",
+      "path": "/events/event-000001/end",
+      "value": "2026-10-23T10:00:00Z"
+    },
+    {
+      "kind": "unchanged",
+      "path": "/calendars"
+    }
+  ]
+}

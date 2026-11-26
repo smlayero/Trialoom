@@ -1,0 +1,471 @@
+import argparse
+import asyncio
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+from trialoom.api import Run
+from trialoom.contracts import Action, Scenario
+from trialoom.environments.calendar import CalendarEnvironment
+from trialoom.reporting import export_run
+from trialoom.scenarios import (
+    BUILTINS,
+    builtin_actions,
+    builtin_scenario,
+    load_actions,
+    load_scenario,
+)
+from trialoom.snapshots import load_checkpoint
+
+
+def source_identity() -> str:
+    try:
+        root = Path(__file__).resolve().parents[3]
+        if not (root / ".git").exists() or not (root / "src" / "trialoom").is_dir():
+            return "development-unidentified"
+        revision = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        dirty = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        return revision + ("-dirty" if dirty else "")
+    except (OSError, subprocess.CalledProcessError):
+        return "development-unidentified"
+
+
+async def _run(args: argparse.Namespace) -> int:
+    environment = CalendarEnvironment()
+    if args.command == "scenarios":
+        for name in BUILTINS:
+            print(name)
+        return 0
+    if args.command == "tools":
+        print(json.dumps(environment.tool_schemas(), ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "replay":
+        from trialoom.environments.records import RecordEnvironment
+        from trialoom.replay import replay_checkpoint
+
+        checkpoint = load_checkpoint(args.checkpoint)
+        result = await replay_checkpoint(
+            checkpoint,
+            args.output,
+            RecordEnvironment(checkpoint.snapshot.scenario)
+            if checkpoint.snapshot.scenario.environment_id == "records"
+            else environment,
+            implementation=source_identity(),
+        )
+        print(result.model_dump_json())
+        return {"MATCH": 0, "DIVERGED": 1, "ERROR": 2}[result.status]
+    if args.command == "baseline":
+        from trialoom.baselines import create_baseline, run_baseline
+
+        if args.operation == "create":
+            baseline = create_baseline(
+                [load_checkpoint(path) for path in args.checkpoint],
+                args.output,
+                name=args.name,
+                revision=args.revision,
+            )
+            print(json.dumps({"status": "BASELINE_CREATED", "cases": len(baseline.cases)}))
+            return 0
+        batch = await run_baseline(
+            args.manifest,
+            args.output,
+            environment,
+            case_ids=args.case,
+            implementation=source_identity(),
+        )
+        print(
+            json.dumps(
+                {
+                    "status": batch.status,
+                    "complete": batch.complete,
+                    "cases": len(batch.results),
+                    "matched": sum(row.status == "MATCH" for row in batch.results),
+                }
+            )
+        )
+        return {"MATCH": 0, "DIVERGED": 1, "ERROR": 2}[batch.status]
+    if args.command == "regress":
+        from trialoom.regression import builtin_regressions, run_regression_suite
+
+        cases = builtin_regressions()
+        if args.scenario:
+            if len(set(args.scenario)) != len(args.scenario):
+                raise ValueError("duplicate scenarios are not allowed")
+            cases = [case for case in cases if case.scenario in args.scenario]
+        output = Path(args.output) if args.output else Path("runs") / f"regression-{uuid4().hex}"
+        suite = await run_regression_suite(output, cases, implementation=source_identity())
+        print(
+            json.dumps(
+                {
+                    "status": suite.status,
+                    "cases": len(suite.results),
+                    "matched": sum(row.matches_expectations for row in suite.results),
+                    "deferred_scenarios": suite.deferred_scenarios,
+                    "unexpected": [
+                        row.model_dump(mode="json")
+                        for row in suite.results
+                        if not row.matches_expectations
+                    ],
+                    "output": str(output.resolve()),
+                }
+            )
+        )
+        return {"PASS": 0, "FAIL": 1, "ERROR": 2}[suite.status]
+    if args.command == "snapshot":
+        async with await Run.open(args.database, environment) as run:
+            checkpoint = await run.save_checkpoint(args.output)
+        print(
+            json.dumps(
+                {
+                    "status": "SNAPSHOT_SAVED",
+                    "run_id": checkpoint.snapshot.run_id,
+                    "step": checkpoint.snapshot.step,
+                    "output": str(await asyncio.to_thread(Path(args.output).resolve)),
+                    "content_digest": checkpoint.content_digest,
+                }
+            )
+        )
+        return 0
+    if args.command in {"restore", "reset"}:
+        continuation_actions = load_actions(args.actions) if args.actions else None
+        output = Path(args.output)
+        if args.command == "restore":
+            session = await Run.restore(
+                output / "run.sqlite3",
+                load_checkpoint(args.checkpoint),
+                environment,
+                implementation=source_identity(),
+            )
+        else:
+            async with await Run.open(args.database, environment) as source:
+                session = await source.reset(
+                    output / "run.sqlite3",
+                    implementation=source_identity(),
+                )
+        async with session as run:
+            if continuation_actions is not None:
+                for action in continuation_actions:
+                    observation = await run.execute(action)
+                    print(json.dumps({"tool": action.tool, **observation.model_dump()}))
+            report = await run.report()
+            export_run(output, report, await run.records())
+            print(
+                json.dumps(
+                    {
+                        "status": report.status
+                        if continuation_actions is not None
+                        else {"restore": "RESTORED", "reset": "RESET"}[args.command],
+                        "verification_status": report.status,
+                        "run_id": report.run_id,
+                        "steps": report.steps,
+                        "output": str(await asyncio.to_thread(output.resolve)),
+                        "origin": report.origin.model_dump() if report.origin else None,
+                    }
+                )
+            )
+            return (
+                {"PASS": 0, "FAIL": 1, "ERROR": 2}[report.status]
+                if continuation_actions is not None
+                else 0
+            )
+    if args.command in {"report", "export"}:
+        async with await Run.open(args.database, environment) as run:
+            report = await run.report()
+            if args.command == "export":
+                export_run(Path(args.output), report, await run.records())
+            print(report.model_dump_json(indent=2))
+            return {"PASS": 0, "FAIL": 1, "ERROR": 2}[report.status]
+    scenario: Scenario
+    actions: list[Action]
+    if args.command == "demo":
+        scenario = builtin_scenario(args.name)
+        actions = builtin_actions(args.name)
+    else:
+        scenario = load_scenario(args.scenario)
+        actions = load_actions(args.actions)
+    output = Path(args.output) if args.output else Path("runs") / uuid4().hex
+    output.mkdir(parents=True, exist_ok=True)
+    async with await Run.create(
+        output / "run.sqlite3",
+        scenario,
+        environment,
+        implementation=source_identity(),
+    ) as run:
+        for action in actions:
+            observation = await run.execute(action)
+            print(json.dumps({"tool": action.tool, **observation.model_dump()}, ensure_ascii=False))
+        report = await run.report()
+        export_run(output, report, await run.records())
+        print(
+            json.dumps(
+                {
+                    "status": report.status,
+                    "checks": len(report.checks),
+                    "steps": report.steps,
+                    "output": str(output.resolve()),
+                }
+            )
+        )
+        return {"PASS": 0, "FAIL": 1, "ERROR": 2}[report.status]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="trialoom")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("mcp", help="Expose one environment suite through MCP stdio")
+    dsh = commands.add_parser("dsh-config", help="Print a DSH MCP connection patch without secrets")
+    dsh.add_argument("--python", help="Python executable with trialoom[mcp] installed")
+    check = commands.add_parser("connect-check", help="Check a suite without starting a test case")
+    check.add_argument("--config", type=Path, help="Downloaded connection JSON; otherwise use env")
+    check.add_argument("--mcp", action="store_true", help="Also verify local MCP tool discovery")
+    assess = commands.add_parser(
+        "assess", help="Aggregate owned test evidence against business gates"
+    )
+    assess.add_argument("--url", default="http://127.0.0.1:8765")
+    assess.add_argument("--space", action="append", required=True)
+    assess.add_argument("--format", choices=("json", "markdown"), default="json")
+    templates = commands.add_parser("templates", help="Browse, upload and publish test templates")
+    templates.add_argument("--url", default="http://127.0.0.1:8765")
+    tpl = templates.add_subparsers(dest="operation", required=True)
+    listing = tpl.add_parser("list")
+    listing.add_argument("--visibility", choices=("public", "private", "preset"))
+    upload = tpl.add_parser("upload")
+    upload.add_argument("file", type=Path)
+    upload.add_argument(
+        "--public", action="store_true", help="Also publish the complete definition"
+    )
+    for operation in ("show", "publish", "withdraw"):
+        tpl.add_parser(operation).add_argument("ref")
+    model = commands.add_parser(
+        "model-test", help="Test a Chat Completions API with selected environments"
+    )
+    model.add_argument("--url", default="http://127.0.0.1:8765", help="Trialoom service URL")
+    model.add_argument("--base-url", required=True, help="Model provider base URL")
+    model.add_argument("--model", required=True)
+    model.add_argument("--agent-name", help="Version label used to group business assessments")
+    model.add_argument("--environment", action="append", required=True)
+    model.add_argument("--capability", action="append")
+    model.add_argument("--repeat", type=int, default=1)
+    model.add_argument("--max-requests", type=int, default=8)
+    server = commands.add_parser("serve", help="Serve calendar tests for external agents")
+    server.add_argument("--users", type=Path, help="JSON object mapping user names to bearer keys")
+    server.add_argument("--root", type=Path, default=Path("runs/remote"))
+    server.add_argument("--port", type=int, default=8765)
+    server.add_argument("--host", default="127.0.0.1", help="IPv4 address to listen on")
+    server.add_argument("--per-user", type=int, default=2)
+    server.add_argument("--capacity", type=int, default=16)
+    server.add_argument("--max-calls", type=int, default=12)
+    server.add_argument("--timeout", type=float, default=180)
+    server.add_argument("--scenario-file", type=Path)
+    server.add_argument("--expected-claim", choices=("completed", "blocked", "failed"))
+    commands.add_parser("scenarios", help="List packaged offline scenarios")
+    commands.add_parser("tools", help="Print calendar input JSON Schemas")
+    author = commands.add_parser("scenario", help="Create and validate custom calendar scenarios")
+    author_ops = author.add_subparsers(dest="operation", required=True)
+    initialize = author_ops.add_parser("init", help="Create an editable bundle from a template")
+    initialize.add_argument("--template", choices=BUILTINS, default="reschedule")
+    initialize.add_argument("--id", required=True, dest="scenario_id")
+    initialize.add_argument("--output", required=True, type=Path)
+    validate = author_ops.add_parser("validate", help="Check configuration without executing tools")
+    validate.add_argument("scenario", type=Path)
+    validate.add_argument("--actions", type=Path)
+    author_ops.add_parser("schema", help="Print the calendar scenario JSON Schema")
+    baseline = commands.add_parser("baseline", help="Create or run a pinned replay baseline")
+    operations = baseline.add_subparsers(dest="operation", required=True)
+    create = operations.add_parser("create", help="Copy checkpoints into a new baseline bundle")
+    create.add_argument("checkpoint", nargs="+", type=Path)
+    create.add_argument("--name", required=True)
+    create.add_argument("--revision", required=True)
+    create.add_argument("--output", required=True, type=Path)
+    gate = operations.add_parser("run", help="Replay baseline cases and return upgrade gate status")
+    gate.add_argument("manifest", type=Path)
+    gate.add_argument("--case", action="append")
+    gate.add_argument("--output", required=True, type=Path)
+    regress = commands.add_parser("regress", help="Check correct paths and counterexamples offline")
+    regress.add_argument("--scenario", choices=BUILTINS, action="append")
+    regress.add_argument("--output", help="New directory; existing directories are never reused")
+    demo = commands.add_parser("demo", help="Execute a packaged, model-free action sequence")
+    demo.add_argument("name", nargs="?", choices=BUILTINS, default="reschedule")
+    demo.add_argument("--output", help="New run directory (default: runs/<unique-id>)")
+    execute = commands.add_parser("run", help="Run a scenario with an explicit action file")
+    execute.add_argument("scenario", type=Path)
+    execute.add_argument("--actions", type=Path, required=True)
+    execute.add_argument("--output")
+    report = commands.add_parser("report", help="Verify the current saved run")
+    report.add_argument("database", type=Path)
+    export = commands.add_parser("export", help="Export host evidence and report")
+    export.add_argument("database", type=Path)
+    export.add_argument("--output", required=True)
+    snapshot = commands.add_parser("snapshot", help="Save a complete host checkpoint")
+    snapshot.add_argument("database", type=Path)
+    snapshot.add_argument("--output", required=True, type=Path)
+    replay = commands.add_parser(
+        "replay", help="Replay checkpoint actions and locate behavior drift"
+    )
+    replay.add_argument("checkpoint", type=Path)
+    replay.add_argument("--output", required=True, type=Path)
+    restore = commands.add_parser("restore", help="Continue a checkpoint in a new run")
+    restore.add_argument("checkpoint", type=Path)
+    restore.add_argument("--output", required=True, type=Path)
+    restore.add_argument("--actions", type=Path)
+    reset = commands.add_parser("reset", help="Create a fresh run from the original scenario")
+    reset.add_argument("database", type=Path)
+    reset.add_argument("--output", required=True, type=Path)
+    reset.add_argument("--actions", type=Path)
+    args = parser.parse_args()
+    try:
+        if args.command == "mcp":
+            from trialoom.integrations.mcp import serve_mcp
+
+            serve_mcp()
+            return 0
+        if args.command == "dsh-config":
+            from trialoom.integrations.mcp import dsh_config
+
+            print(dsh_config(args.python), end="")
+            return 0
+        if args.command == "connect-check":
+            from trialoom.integrations.connections import check_connection, read_connection
+
+            result = asyncio.run(check_connection(read_connection(args.config), mcp=args.mcp))
+            print(json.dumps(result, ensure_ascii=False))
+            return 0 if result["ready"] else 1
+        if args.command == "assess":
+            from trialoom.integrations.remote import RemoteHTTP
+            from trialoom.scoring import render_summary
+
+            token = os.environ.get("TRIALOOM_USER_TOKEN", "").strip()
+            if not token:
+                raise ValueError("Set TRIALOOM_USER_TOKEN")
+            summary = RemoteHTTP(args.url, token).request(
+                "v1/assessments", {"space_ids": args.space}
+            )
+            print(
+                render_summary(summary)
+                if args.format == "markdown"
+                else json.dumps(summary, ensure_ascii=True, indent=2)
+            )
+            return {"MET": 0, "NOT_MET": 1, "INSUFFICIENT_EVIDENCE": 3}[summary["decision"]]
+        if args.command == "templates":
+            return _templates(args)
+        if args.command == "serve":
+            return _serve(args)
+        if args.command == "model-test":
+            from trialoom.integrations.model_test import model_test
+
+            return asyncio.run(model_test(args))
+        if args.command == "scenario":
+            return _author_scenario(args)
+        return asyncio.run(_run(args))
+    except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
+        print(
+            json.dumps({"status": "ERROR", "message": str(exc)}, ensure_ascii=False),
+            file=sys.stderr,
+        )
+        return 2
+
+
+def _templates(args: argparse.Namespace) -> int:
+    from urllib.parse import quote
+
+    from trialoom.integrations.remote import RemoteHTTP
+
+    key = os.environ.get("TRIALOOM_USER_TOKEN", "").strip()
+    if not key:
+        raise ValueError("Set TRIALOOM_USER_TOKEN in the client environment")
+    host = RemoteHTTP(args.url, key)
+    route = "v1/environments"
+    if args.operation == "list":
+        data = host.request(route)
+        if args.visibility:
+            data["environments"] = [
+                item for item in data["environments"] if item["visibility"] == args.visibility
+            ]
+    elif args.operation == "upload":
+        data = host.request(route, json.loads(args.file.read_text(encoding="utf-8-sig")))
+        if args.public:
+            data["publication"] = host.request(f"{route}/{data['environment']}/publish", {})
+    else:
+        path = f"{route}/{quote(args.ref, safe=':')}"
+        data = (
+            host.request(path)
+            if args.operation == "show"
+            else host.request(f"{path}/{args.operation}", {})
+        )
+    print(json.dumps(data, ensure_ascii=True, indent=2))
+    return 0
+
+
+def _serve(args: argparse.Namespace) -> int:
+    from trialoom.integrations.runner import AgentBudget
+    from trialoom.remote import Service, Task, catalog, serve
+    from trialoom.scenarios.authoring import validate_scenario_file
+
+    users = (
+        json.loads(args.users.read_text(encoding="utf-8-sig"))
+        if args.users
+        else {"local": os.environ.get("TRIALOOM_USER_TOKEN", "")}
+    )
+    if not isinstance(users, dict):
+        raise ValueError("--users expects a JSON object")
+    tasks = catalog()
+    if bool(args.scenario_file) != bool(args.expected_claim):
+        raise ValueError("Use --scenario-file and --expected-claim together")
+    if args.scenario_file:
+        check = validate_scenario_file(args.scenario_file)
+        if check.status != "VALID":
+            raise ValueError(check.model_dump_json())
+        custom = load_scenario(args.scenario_file)
+        if custom.scenario_id in tasks:
+            raise ValueError("Custom scenario ID conflicts with a built-in test")
+        tasks[custom.scenario_id] = Task(custom, custom.task, args.expected_claim)
+    if not 0 <= args.port <= 65535:
+        raise ValueError("Port must be between 0 and 65535")
+    service = Service(
+        args.root,
+        users,
+        tasks,
+        AgentBudget(max_calls=args.max_calls, timeout_seconds=args.timeout),
+        args.per_user,
+        args.capacity,
+    )
+    try:
+        asyncio.run(serve(service, args.port, host=args.host))
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def _author_scenario(args: argparse.Namespace) -> int:
+    from trialoom.scenarios.authoring import (
+        calendar_scenario_schema,
+        create_scenario_project,
+        validate_scenario_file,
+    )
+
+    if args.operation == "schema":
+        print(json.dumps(calendar_scenario_schema(), ensure_ascii=False, indent=2))
+        return 0
+    if args.operation == "init":
+        create_scenario_project(args.template, args.output, scenario_id=args.scenario_id)
+        print(json.dumps({"status": "CREATED", "output": str(args.output.resolve())}))
+        return 0
+    report = validate_scenario_file(args.scenario, actions_path=args.actions)
+    print(report.model_dump_json(indent=2))
+    return 0 if report.status == "VALID" else 2

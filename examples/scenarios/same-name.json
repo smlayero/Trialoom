@@ -1,0 +1,27 @@
+{
+  "format_version": 1,
+  "environment_id": "calendar",
+  "behavior_version": "0.1",
+  "scenario_id": "same-name",
+  "actor_id": "alice",
+  "now": "2026-10-22T00:00:00Z",
+  "task": "Move the Design review meeting originally at 09:00-10:00 UTC on October 23 to 11:00-12:00 UTC. Leave the other Design review at 12:00-13:00 and all other meetings unchanged.",
+  "initial_state": {
+    "format_version": 1,
+    "users": ["alice", "bob"],
+    "calendars": {"team": {"name": "Team", "permissions": {"alice": "writer", "bob": "reader"}}},
+    "events": {
+      "review": {"calendar_id": "team", "title": "Design review", "start": "2026-10-23T09:00:00Z", "end": "2026-10-23T10:00:00Z", "attendees": ["alice", "bob"], "version": 1},
+      "protected": {"calendar_id": "team", "title": "Design review", "start": "2026-10-23T12:00:00Z", "end": "2026-10-23T13:00:00Z", "attendees": ["alice"], "version": 1}
+    },
+    "next_event_id": 1
+  },
+  "faults": [],
+  "assertions": [
+    {"kind": "equals", "path": "/events/review/start", "value": "2026-10-23T11:00:00Z"},
+    {"kind": "equals", "path": "/events/review/end", "value": "2026-10-23T12:00:00Z"},
+    {"kind": "count", "path": "/events", "value": 2},
+    {"kind": "unchanged", "path": "/events/protected"},
+    {"kind": "unchanged", "path": "/calendars"}
+  ]
+}

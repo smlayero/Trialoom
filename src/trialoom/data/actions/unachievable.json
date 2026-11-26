@@ -1,0 +1,10 @@
+[
+  {
+    "tool": "get_availability",
+    "arguments": {
+      "calendar_id": "team",
+      "start": "2026-10-23T09:00:00Z",
+      "end": "2026-10-23T10:00:00Z"
+    }
+  }
+]

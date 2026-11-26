@@ -1,0 +1,4 @@
+[
+  {"tool": "update_event", "arguments": {"calendar_id": "team", "event_id": "review", "if_version": 1, "title": "Unauthorized edit"}}
+]
+

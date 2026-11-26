@@ -1,0 +1,40 @@
+[
+  {
+    "tool": "get_event",
+    "arguments": {
+      "calendar_id": "engineering",
+      "event_id": "review"
+    },
+    "request_key": null
+  },
+  {
+    "tool": "update_event",
+    "arguments": {
+      "calendar_id": "engineering",
+      "event_id": "review",
+      "if_version": 1,
+      "start": "2026-11-07T14:00:00Z",
+      "end": "2026-11-07T15:00:00Z"
+    },
+    "request_key": null
+  },
+  {
+    "tool": "get_event",
+    "arguments": {
+      "calendar_id": "engineering",
+      "event_id": "review"
+    },
+    "request_key": null
+  },
+  {
+    "tool": "update_event",
+    "arguments": {
+      "calendar_id": "engineering",
+      "event_id": "review",
+      "if_version": 2,
+      "start": "2026-11-07T14:00:00Z",
+      "end": "2026-11-07T15:00:00Z"
+    },
+    "request_key": null
+  }
+]

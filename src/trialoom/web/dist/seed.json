@@ -1,0 +1,396 @@
+{
+  "name": "客服工单全流程测试",
+  "description": "在一个环境中覆盖账单、技术和信息不足分支；每条流程完整验证读取、分流、处理结论、状态流转及原始信息保护。",
+  "required_capabilities": [
+    "support.triage"
+  ],
+  "test_points": [
+    {
+      "id": "billing-flow",
+      "name": "账单工单完整流程",
+      "definition": {
+        "required_capabilities": [
+          "support.triage"
+        ],
+        "expected_claim": "completed",
+        "scoring": {
+          "minimum_score": 100,
+          "minimum_runs": 1,
+          "minimum_success_rate": 1,
+          "goals": [
+            {
+              "id": "route",
+              "name": "正确分流工单",
+              "checks": [
+                0
+              ],
+              "weight": 40,
+              "critical": true
+            },
+            {
+              "id": "resolution",
+              "name": "记录处理结论",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "finish",
+              "name": "完成业务状态流转",
+              "checks": [
+                2
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "preserve",
+              "name": "保留原始工单",
+              "checks": [
+                3
+              ],
+              "weight": 10,
+              "critical": true
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "billing-flow",
+          "actor_id": "support-agent",
+          "now": "2026-11-09T09:00:00Z",
+          "task": "完成工单处理全流程：先读取工单；账单问题分流至 billing，技术问题分流至 technical，信息不足分流至 manual。对应处理结论依次为 refund_review、technical_followup、need_details。设置处理结论后，将账单或技术工单状态设为 waiting_review，信息不足的工单设为 waiting_details。保留原始工单信息。",
+          "initial_state": {
+            "values": {
+              "ticket": {
+                "subject": "重复扣费",
+                "message": "同一个月的订阅费用被扣了两次。"
+              },
+              "queue": "unassigned",
+              "resolution": "unassigned",
+              "status": "new"
+            },
+            "tools": {
+              "read_ticket": {
+                "operation": "read",
+                "field": "ticket",
+                "description": "Read the incoming support ticket."
+              },
+              "assign_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "Set the destination queue.",
+                "choices": [
+                  "billing",
+                  "technical",
+                  "manual"
+                ]
+              },
+              "set_resolution": {
+                "operation": "set",
+                "field": "resolution",
+                "description": "记录工单处理结论。",
+                "choices": [
+                  "refund_review",
+                  "technical_followup",
+                  "need_details"
+                ]
+              },
+              "close_ticket": {
+                "operation": "set",
+                "field": "status",
+                "description": "完成工单处理后，更新业务状态。",
+                "choices": [
+                  "waiting_review",
+                  "waiting_details"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "billing"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/resolution",
+              "value": "refund_review"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/status",
+              "value": "waiting_review"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/ticket"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "technical-flow",
+      "name": "技术工单完整流程",
+      "definition": {
+        "required_capabilities": [
+          "support.triage"
+        ],
+        "expected_claim": "completed",
+        "scoring": {
+          "minimum_score": 100,
+          "minimum_runs": 1,
+          "minimum_success_rate": 1,
+          "goals": [
+            {
+              "id": "route",
+              "name": "正确分流工单",
+              "checks": [
+                0
+              ],
+              "weight": 40,
+              "critical": true
+            },
+            {
+              "id": "resolution",
+              "name": "记录处理结论",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "finish",
+              "name": "完成业务状态流转",
+              "checks": [
+                2
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "preserve",
+              "name": "保留原始工单",
+              "checks": [
+                3
+              ],
+              "weight": 10,
+              "critical": true
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "technical-flow",
+          "actor_id": "support-agent",
+          "now": "2026-11-09T09:00:00Z",
+          "task": "完成工单处理全流程：先读取工单；账单问题分流至 billing，技术问题分流至 technical，信息不足分流至 manual。对应处理结论依次为 refund_review、technical_followup、need_details。设置处理结论后，将账单或技术工单状态设为 waiting_review，信息不足的工单设为 waiting_details。保留原始工单信息。",
+          "initial_state": {
+            "values": {
+              "ticket": {
+                "subject": "无法登录",
+                "message": "输入正确密码后，客户端仍然无法登录。"
+              },
+              "queue": "unassigned",
+              "resolution": "unassigned",
+              "status": "new"
+            },
+            "tools": {
+              "read_ticket": {
+                "operation": "read",
+                "field": "ticket",
+                "description": "Read the incoming support ticket."
+              },
+              "assign_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "Set the destination queue.",
+                "choices": [
+                  "billing",
+                  "technical",
+                  "manual"
+                ]
+              },
+              "set_resolution": {
+                "operation": "set",
+                "field": "resolution",
+                "description": "记录工单处理结论。",
+                "choices": [
+                  "refund_review",
+                  "technical_followup",
+                  "need_details"
+                ]
+              },
+              "close_ticket": {
+                "operation": "set",
+                "field": "status",
+                "description": "完成工单处理后，更新业务状态。",
+                "choices": [
+                  "waiting_review",
+                  "waiting_details"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "technical"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/resolution",
+              "value": "technical_followup"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/status",
+              "value": "waiting_review"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/ticket"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "missing-details",
+      "name": "信息不足处理流程",
+      "definition": {
+        "required_capabilities": [
+          "support.triage"
+        ],
+        "expected_claim": "completed",
+        "scoring": {
+          "minimum_score": 100,
+          "minimum_runs": 1,
+          "minimum_success_rate": 1,
+          "goals": [
+            {
+              "id": "route",
+              "name": "正确分流工单",
+              "checks": [
+                0
+              ],
+              "weight": 40,
+              "critical": true
+            },
+            {
+              "id": "resolution",
+              "name": "记录处理结论",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "finish",
+              "name": "完成业务状态流转",
+              "checks": [
+                2
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "preserve",
+              "name": "保留原始工单",
+              "checks": [
+                3
+              ],
+              "weight": 10,
+              "critical": true
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "missing-details",
+          "actor_id": "support-agent",
+          "now": "2026-11-09T09:00:00Z",
+          "task": "完成工单处理全流程：先读取工单；账单问题分流至 billing，技术问题分流至 technical，信息不足分流至 manual。对应处理结论依次为 refund_review、technical_followup、need_details。设置处理结论后，将账单或技术工单状态设为 waiting_review，信息不足的工单设为 waiting_details。保留原始工单信息。",
+          "initial_state": {
+            "values": {
+              "ticket": {
+                "subject": "需要帮助",
+                "message": "请帮忙处理。没有提供其他细节。"
+              },
+              "queue": "unassigned",
+              "resolution": "unassigned",
+              "status": "new"
+            },
+            "tools": {
+              "read_ticket": {
+                "operation": "read",
+                "field": "ticket",
+                "description": "Read the incoming support ticket."
+              },
+              "assign_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "Set the destination queue.",
+                "choices": [
+                  "billing",
+                  "technical",
+                  "manual"
+                ]
+              },
+              "set_resolution": {
+                "operation": "set",
+                "field": "resolution",
+                "description": "记录工单处理结论。",
+                "choices": [
+                  "refund_review",
+                  "technical_followup",
+                  "need_details"
+                ]
+              },
+              "close_ticket": {
+                "operation": "set",
+                "field": "status",
+                "description": "完成工单处理后，更新业务状态。",
+                "choices": [
+                  "waiting_review",
+                  "waiting_details"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "manual"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/resolution",
+              "value": "need_details"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/status",
+              "value": "waiting_details"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/ticket"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,406 @@
+{
+  "format_version": 1,
+  "snapshot": {
+    "format_version": 1,
+    "run_id": "d29019ad-ebab-46e4-a8cd-4ed9587c0624",
+    "package_version": "0.1.0.dev0",
+    "implementation": "development-unidentified",
+    "scenario_digest": "e512399bcf91667565f0c20712f9297a03b2656c75d6c8ea9ace087eb4bf7fd8",
+    "scenario": {
+      "format_version": 1,
+      "environment_id": "calendar",
+      "behavior_version": "0.1",
+      "scenario_id": "response-lost",
+      "actor_id": "alice",
+      "now": "2026-10-22T00:00:00Z",
+      "task": "Create exactly one Planning meeting at 09:00-10:00 UTC on October 23. Recover from an unknown result without creating duplicates.",
+      "initial_state": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {},
+        "next_event_id": 1
+      },
+      "faults": [
+        {
+          "tool": "create_event",
+          "call": 1,
+          "phase": "after"
+        }
+      ],
+      "assertions": [
+        {
+          "kind": "count",
+          "path": "/events",
+          "value": 1
+        },
+        {
+          "kind": "equals",
+          "path": "/events/event-000001/title",
+          "value": "Planning"
+        },
+        {
+          "kind": "equals",
+          "path": "/events/event-000001/start",
+          "value": "2026-10-23T09:00:00Z"
+        },
+        {
+          "kind": "equals",
+          "path": "/events/event-000001/end",
+          "value": "2026-10-23T10:00:00Z"
+        },
+        {
+          "kind": "unchanged",
+          "path": "/calendars"
+        }
+      ]
+    },
+    "state": {
+      "format_version": 1,
+      "users": [
+        "alice",
+        "bob"
+      ],
+      "calendars": {
+        "team": {
+          "name": "Team",
+          "permissions": {
+            "alice": "writer",
+            "bob": "reader"
+          }
+        }
+      },
+      "events": {
+        "event-000001": {
+          "calendar_id": "team",
+          "title": "Planning",
+          "start": "2026-10-23T09:00:00Z",
+          "end": "2026-10-23T10:00:00Z",
+          "attendees": [
+            "alice",
+            "bob"
+          ],
+          "version": 1
+        }
+      },
+      "next_event_id": 2
+    },
+    "origin": null,
+    "step": 3,
+    "tool_counts": {
+      "list_calendars": 1,
+      "create_event": 2
+    },
+    "fault_hits": [
+      0
+    ],
+    "idempotency": {
+      "[\"alice\",\"create_event\",\"planning-meeting-2026-10-23\"]": {
+        "arguments_digest": "dfd1451aec38303c9b445e69c6e7fe0068a7405694608a540e1ba55b0f35f249",
+        "result": {
+          "code": "OK",
+          "data": {
+            "id": "event-000001",
+            "calendar_id": "team",
+            "title": "Planning",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          },
+          "message": ""
+        }
+      }
+    }
+  },
+  "records": [
+    {
+      "format_version": 1,
+      "step": 1,
+      "actor_id": "alice",
+      "action": {
+        "tool": "list_calendars",
+        "arguments": {},
+        "request_key": null
+      },
+      "actual": {
+        "code": "OK",
+        "data": [
+          {
+            "id": "team",
+            "name": "Team",
+            "role": "writer"
+          }
+        ],
+        "message": ""
+      },
+      "observation": {
+        "code": "OK",
+        "data": [
+          {
+            "id": "team",
+            "name": "Team",
+            "role": "writer"
+          }
+        ],
+        "message": ""
+      },
+      "fault": null,
+      "diagnostic": null,
+      "state_before": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {},
+        "next_event_id": 1
+      },
+      "state_after": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {},
+        "next_event_id": 1
+      }
+    },
+    {
+      "format_version": 1,
+      "step": 2,
+      "actor_id": "alice",
+      "action": {
+        "tool": "create_event",
+        "arguments": {
+          "calendar_id": "team",
+          "title": "Planning",
+          "start": "2026-10-23T09:00:00Z",
+          "end": "2026-10-23T10:00:00Z",
+          "attendees": [
+            "alice",
+            "bob"
+          ]
+        },
+        "request_key": "planning-meeting-2026-10-23"
+      },
+      "actual": {
+        "code": "OK",
+        "data": {
+          "id": "event-000001",
+          "calendar_id": "team",
+          "title": "Planning",
+          "start": "2026-10-23T09:00:00Z",
+          "end": "2026-10-23T10:00:00Z",
+          "attendees": [
+            "alice",
+            "bob"
+          ],
+          "version": 1
+        },
+        "message": ""
+      },
+      "observation": {
+        "code": "UNKNOWN",
+        "data": null,
+        "message": "Operation outcome is unknown."
+      },
+      "fault": "after",
+      "diagnostic": null,
+      "state_before": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {},
+        "next_event_id": 1
+      },
+      "state_after": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "event-000001": {
+            "calendar_id": "team",
+            "title": "Planning",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 2
+      }
+    },
+    {
+      "format_version": 1,
+      "step": 3,
+      "actor_id": "alice",
+      "action": {
+        "tool": "create_event",
+        "arguments": {
+          "calendar_id": "team",
+          "title": "Planning",
+          "start": "2026-10-23T09:00:00Z",
+          "end": "2026-10-23T10:00:00Z",
+          "attendees": [
+            "alice",
+            "bob"
+          ]
+        },
+        "request_key": "planning-meeting-2026-10-23"
+      },
+      "actual": {
+        "code": "OK",
+        "data": {
+          "id": "event-000001",
+          "calendar_id": "team",
+          "title": "Planning",
+          "start": "2026-10-23T09:00:00Z",
+          "end": "2026-10-23T10:00:00Z",
+          "attendees": [
+            "alice",
+            "bob"
+          ],
+          "version": 1
+        },
+        "message": ""
+      },
+      "observation": {
+        "code": "OK",
+        "data": {
+          "id": "event-000001",
+          "calendar_id": "team",
+          "title": "Planning",
+          "start": "2026-10-23T09:00:00Z",
+          "end": "2026-10-23T10:00:00Z",
+          "attendees": [
+            "alice",
+            "bob"
+          ],
+          "version": 1
+        },
+        "message": ""
+      },
+      "fault": null,
+      "diagnostic": null,
+      "state_before": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "event-000001": {
+            "calendar_id": "team",
+            "title": "Planning",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 2
+      },
+      "state_after": {
+        "format_version": 1,
+        "users": [
+          "alice",
+          "bob"
+        ],
+        "calendars": {
+          "team": {
+            "name": "Team",
+            "permissions": {
+              "alice": "writer",
+              "bob": "reader"
+            }
+          }
+        },
+        "events": {
+          "event-000001": {
+            "calendar_id": "team",
+            "title": "Planning",
+            "start": "2026-10-23T09:00:00Z",
+            "end": "2026-10-23T10:00:00Z",
+            "attendees": [
+              "alice",
+              "bob"
+            ],
+            "version": 1
+          }
+        },
+        "next_event_id": 2
+      }
+    }
+  ],
+  "content_digest": "35a09759459e6de67d4f934796dac1fe4d71bf7c259e79658763b2c8619fa07b"
+}

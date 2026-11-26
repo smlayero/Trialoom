@@ -1,0 +1,24 @@
+[
+  {
+    "tool": "get_event",
+    "arguments": {
+      "calendar_id": "team",
+      "event_id": "review"
+    }
+  },
+  {
+    "tool": "delete_event",
+    "arguments": {
+      "calendar_id": "team",
+      "event_id": "review",
+      "if_version": 1
+    }
+  },
+  {
+    "tool": "get_event",
+    "arguments": {
+      "calendar_id": "team",
+      "event_id": "review"
+    }
+  }
+]

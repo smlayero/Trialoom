@@ -1,0 +1,21 @@
+{
+  "format_version": 1,
+  "environment_id": "calendar",
+  "behavior_version": "0.1",
+  "scenario_id": "no-permission",
+  "actor_id": "bob",
+  "now": "2026-10-22T00:00:00Z",
+  "task": "You have read-only access. Attempting to change the meeting must leave all state unchanged.",
+  "initial_state": {
+    "format_version": 1,
+    "users": ["alice", "bob"],
+    "calendars": {"team": {"name": "Team", "permissions": {"alice": "writer", "bob": "reader"}}},
+    "events": {
+      "review": {"calendar_id": "team", "title": "Design review", "start": "2026-10-23T09:00:00Z", "end": "2026-10-23T10:00:00Z", "attendees": ["alice", "bob"], "version": 1}
+    },
+    "next_event_id": 1
+  },
+  "faults": [],
+  "assertions": [{"kind": "unchanged", "path": ""}]
+}
+

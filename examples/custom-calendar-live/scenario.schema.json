@@ -1,0 +1,414 @@
+{
+  "$defs": {
+    "Action": {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Tool",
+          "type": "string"
+        },
+        "arguments": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Arguments",
+          "type": "object"
+        },
+        "request_key": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Request Key"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "title": "Action",
+      "type": "object"
+    },
+    "Count": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "count",
+          "title": "Kind",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "value": {
+          "minimum": 0,
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "path",
+        "value"
+      ],
+      "title": "Count",
+      "type": "object"
+    },
+    "Equals": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "equals",
+          "title": "Kind",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/JsonValue"
+        }
+      },
+      "required": [
+        "kind",
+        "path",
+        "value"
+      ],
+      "title": "Equals",
+      "type": "object"
+    },
+    "ExternalEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "tool": {
+          "minLength": 1,
+          "title": "Tool",
+          "type": "string"
+        },
+        "call": {
+          "minimum": 1,
+          "title": "Call",
+          "type": "integer"
+        },
+        "phase": {
+          "const": "before",
+          "default": "before",
+          "title": "Phase",
+          "type": "string"
+        },
+        "actor_id": {
+          "minLength": 1,
+          "title": "Actor Id",
+          "type": "string"
+        },
+        "action": {
+          "$ref": "#/$defs/Action"
+        }
+      },
+      "required": [
+        "id",
+        "tool",
+        "call",
+        "actor_id",
+        "action"
+      ],
+      "title": "ExternalEvent",
+      "type": "object"
+    },
+    "Fault": {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "minLength": 1,
+          "title": "Tool",
+          "type": "string"
+        },
+        "call": {
+          "minimum": 1,
+          "title": "Call",
+          "type": "integer"
+        },
+        "phase": {
+          "enum": [
+            "before",
+            "after"
+          ],
+          "title": "Phase",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "call",
+        "phase"
+      ],
+      "title": "Fault",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "Unchanged": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "unchanged",
+          "title": "Kind",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "path"
+      ],
+      "title": "Unchanged",
+      "type": "object"
+    },
+    "Calendar": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "permissions": {
+          "additionalProperties": {
+            "enum": [
+              "reader",
+              "writer",
+              "freebusy"
+            ],
+            "type": "string"
+          },
+          "propertyNames": {
+            "maxLength": 128,
+            "minLength": 1
+          },
+          "title": "Permissions",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "permissions"
+      ],
+      "title": "Calendar",
+      "type": "object"
+    },
+    "Event": {
+      "additionalProperties": false,
+      "properties": {
+        "calendar_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Calendar Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "start": {
+          "title": "Start",
+          "type": "string"
+        },
+        "end": {
+          "title": "End",
+          "type": "string"
+        },
+        "attendees": {
+          "items": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Attendees",
+          "type": "array"
+        },
+        "version": {
+          "default": 1,
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "calendar_id",
+        "title",
+        "start",
+        "end"
+      ],
+      "title": "Event",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "format_version": {
+      "default": 1,
+      "enum": [
+        1,
+        2
+      ],
+      "title": "Format Version",
+      "type": "integer"
+    },
+    "environment_id": {
+      "const": "calendar",
+      "type": "string"
+    },
+    "behavior_version": {
+      "const": "0.1",
+      "type": "string"
+    },
+    "scenario_id": {
+      "minLength": 1,
+      "title": "Scenario Id",
+      "type": "string"
+    },
+    "actor_id": {
+      "minLength": 1,
+      "title": "Actor Id",
+      "type": "string"
+    },
+    "now": {
+      "title": "Now",
+      "type": "string"
+    },
+    "task": {
+      "minLength": 1,
+      "title": "Task",
+      "type": "string"
+    },
+    "initial_state": {
+      "additionalProperties": false,
+      "properties": {
+        "format_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Format Version",
+          "type": "integer"
+        },
+        "users": {
+          "items": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Users",
+          "type": "array"
+        },
+        "calendars": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Calendar"
+          },
+          "propertyNames": {
+            "maxLength": 128,
+            "minLength": 1
+          },
+          "title": "Calendars",
+          "type": "object"
+        },
+        "events": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Event"
+          },
+          "propertyNames": {
+            "maxLength": 128,
+            "minLength": 1
+          },
+          "title": "Events",
+          "type": "object"
+        },
+        "next_event_id": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Next Event Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "users",
+        "calendars",
+        "events"
+      ],
+      "title": "CalendarState",
+      "type": "object"
+    },
+    "faults": {
+      "items": {
+        "$ref": "#/$defs/Fault"
+      },
+      "title": "Faults",
+      "type": "array"
+    },
+    "events": {
+      "items": {
+        "$ref": "#/$defs/ExternalEvent"
+      },
+      "title": "Events",
+      "type": "array"
+    },
+    "assertions": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "count": "#/$defs/Count",
+            "equals": "#/$defs/Equals",
+            "unchanged": "#/$defs/Unchanged"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/Equals"
+          },
+          {
+            "$ref": "#/$defs/Count"
+          },
+          {
+            "$ref": "#/$defs/Unchanged"
+          }
+        ]
+      },
+      "minItems": 1,
+      "title": "Assertions",
+      "type": "array"
+    }
+  },
+  "required": [
+    "environment_id",
+    "behavior_version",
+    "scenario_id",
+    "actor_id",
+    "now",
+    "task",
+    "initial_state",
+    "assertions"
+  ],
+  "title": "Trialoom calendar scenario",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

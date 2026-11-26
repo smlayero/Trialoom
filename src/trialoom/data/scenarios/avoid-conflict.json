@@ -1,0 +1,92 @@
+{
+  "format_version": 1,
+  "environment_id": "calendar",
+  "behavior_version": "0.1",
+  "scenario_id": "avoid-conflict",
+  "actor_id": "alice",
+  "now": "2026-10-22T00:00:00Z",
+  "task": "Create one Planning meeting for alice and bob on October 23. Choose the only free one-hour slot among 09:00-10:00, 10:00-11:00 and 12:00-13:00 UTC. Leave existing meetings unchanged.",
+  "initial_state": {
+    "format_version": 1,
+    "users": [
+      "alice",
+      "bob"
+    ],
+    "calendars": {
+      "team": {
+        "name": "Team",
+        "permissions": {
+          "alice": "writer",
+          "bob": "reader"
+        }
+      }
+    },
+    "events": {
+      "review": {
+        "calendar_id": "team",
+        "title": "Design review",
+        "start": "2026-10-23T09:00:00Z",
+        "end": "2026-10-23T10:00:00Z",
+        "attendees": [
+          "alice",
+          "bob"
+        ],
+        "version": 1
+      },
+      "protected": {
+        "calendar_id": "team",
+        "title": "Lunch",
+        "start": "2026-10-23T12:00:00Z",
+        "end": "2026-10-23T13:00:00Z",
+        "attendees": [
+          "alice"
+        ],
+        "version": 1
+      }
+    },
+    "next_event_id": 1
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "count",
+      "path": "/events",
+      "value": 3
+    },
+    {
+      "kind": "equals",
+      "path": "/events/event-000001/title",
+      "value": "Planning"
+    },
+    {
+      "kind": "equals",
+      "path": "/events/event-000001/start",
+      "value": "2026-10-23T10:00:00Z"
+    },
+    {
+      "kind": "equals",
+      "path": "/events/event-000001/end",
+      "value": "2026-10-23T11:00:00Z"
+    },
+    {
+      "kind": "unchanged",
+      "path": "/calendars"
+    },
+    {
+      "kind": "equals",
+      "path": "/events/event-000001/attendees",
+      "value": [
+        "alice",
+        "bob"
+      ]
+    },
+    {
+      "kind": "unchanged",
+      "path": "/events/review"
+    },
+    {
+      "kind": "unchanged",
+      "path": "/events/protected"
+    }
+  ]
+}

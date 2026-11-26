@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Trialoom 演境，模型与智能体的业务测试靶场">
+  <title>Trialoom 演境 · 测试控制台</title>
+  <link rel="stylesheet" href="/console/styles.css">
+  <script type="module" src="/console/app.js"></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#market"><span class="brand-mark">t</span><span>Trialoom<small>演境 / AGENT TESTING</small></span></a>
+    <div class="nav-caption">工作空间</div>
+    <nav aria-label="主导航">
+      <button data-nav="market"><span class="nav-icon">◫</span>环境市场</button>
+      <button data-nav="workbench"><span class="nav-icon">▷</span>测试工作台</button>
+      <button data-nav="spaces"><span class="nav-icon">▤</span>运行记录<span id="active-count"></span></button>
+      <button data-nav="report"><span class="nav-icon">◴</span>验收报告</button>
+    </nav>
+    <div class="nav-caption">环境管理</div>
+    <nav aria-label="环境管理"><button data-nav="editor"><span class="nav-icon">＋</span>创建环境</button></nav>
+    <div class="sidebar-bottom"><span class="pulse"></span><div>本地测试服务<small id="service-location"></small></div></div>
+  </aside>
+  <div class="app">
+    <header class="topbar"><div><button id="menu" class="icon-button mobile-only" aria-label="展开导航">☰</button><span class="muted">控制台</span><span class="separator">/</span><span id="breadcrumb">环境市场</span></div><div class="top-actions"><span id="connection-state" class="connection">尚未连接</span><button id="connection-button" class="button small">连接服务</button></div></header>
+    <main id="main" tabindex="-1"></main>
+    <footer><span>Trialoom <span class="muted">演境</span></span><span>每次测试独立运行 · 结果由业务目标验收</span></footer>
+  </div>
+  <dialog id="connection-dialog" aria-labelledby="connect-title">
+    <form id="connect-form">
+      <div class="dialog-head"><h2 id="connect-title">连接测试服务</h2><button type="button" class="icon-button close-dialog" aria-label="关闭">×</button></div>
+      <p class="muted">使用启动服务时配置的用户令牌，访问你的环境和测试记录。</p>
+      <label>当前服务<input id="server-origin" readonly></label>
+      <label>用户令牌<input id="owner-token" type="password" required autocomplete="off" placeholder="输入 Trialoom 用户令牌"></label>
+      <div id="connect-error" class="form-error" role="alert"></div>
+      <div class="dialog-actions"><button type="button" id="disconnect" class="button quiet">退出连接</button><button type="submit" class="button primary">连接并加载环境</button></div>
+    </form>
+  </dialog>
+  <dialog id="details-dialog" aria-labelledby="details-title"><div id="details-content"></div></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

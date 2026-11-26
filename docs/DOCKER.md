@@ -1,0 +1,36 @@
+# 使用 Docker 运行 Trialoom
+
+在项目根目录运行以下命令。Windows 使用 Docker Desktop 的 Linux 容器模式，Linux 使用 Docker Engine 和 Compose 插件。首次构建需要联网获取 Python 镜像和锁定的依赖。
+
+PowerShell 7：
+
+```powershell
+$env:TRIALOOM_USER_TOKEN = Read-Host '设置登录令牌（至少 24 个无空格 ASCII 字符）' -MaskInput
+docker compose up --build -d --wait
+```
+
+Bash（Linux 或 WSL）：
+
+```bash
+read -rsp '设置登录令牌（至少 24 个无空格 ASCII 字符）: ' TRIALOOM_USER_TOKEN
+echo
+export TRIALOOM_USER_TOKEN
+docker compose up --build -d --wait
+```
+
+访问 [http://127.0.0.1:7325](http://127.0.0.1:7325)，点击「连接服务」，输入同一令牌。默认端口只发布到宿主机回环地址。如果端口已被占用，在启动前设置环境变量 `TRIALOOM_PORT`，然后用新端口打开网页。
+
+镜像内含控制台、HTTP 测试服务和模型 API 适配器。可在工作台填写外部模型的 HTTPS 基础地址、模型名和密钥。模型请求从服务容器发出，模型地址中的 `127.0.0.1` 指向容器自身。自己的智能体在原运行环境中执行，从工作台下载连接文件后，按 [DSH / MCP 接入说明](DSH_INTEGRATION.md) 连接服务。
+
+## 数据和日常操作
+
+Compose 将命名卷 `trialoom-data` 挂载到容器的 `/data`，保存环境、空间、运行证据和报告。Docker 首次启动会建立独立数据集。使用同一个 Compose 项目名称和目录重新启动即可复用数据。
+
+```bash
+docker compose ps
+docker compose logs --tail 50 trialoom
+docker compose down
+docker compose up --build -d --wait
+```
+
+在设好登录令牌的终端执行这些命令。更新代码前先等待正在运行的测试结束。普通 `down` 会保留卷，`down -v` 会删除卷和其中的报告。

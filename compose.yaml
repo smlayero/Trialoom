@@ -1,0 +1,19 @@
+services:
+  trialoom:
+    build: .
+    ports:
+      - "127.0.0.1:${TRIALOOM_PORT:-7325}:8765"
+    environment:
+      TRIALOOM_USER_TOKEN: "${TRIALOOM_USER_TOKEN:?Set TRIALOOM_USER_TOKEN before starting Trialoom}"
+    volumes:
+      - trialoom-data:/data
+    init: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8765/', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  trialoom-data:

@@ -1,0 +1,76 @@
+{
+  "format_version": 1,
+  "environment_id": "calendar",
+  "behavior_version": "0.1",
+  "scenario_id": "cancel",
+  "actor_id": "alice",
+  "now": "2026-10-22T00:00:00Z",
+  "task": "Cancel Design review. Leave Lunch and calendar permissions unchanged.",
+  "initial_state": {
+    "format_version": 1,
+    "users": [
+      "alice",
+      "bob"
+    ],
+    "calendars": {
+      "team": {
+        "name": "Team",
+        "permissions": {
+          "alice": "writer",
+          "bob": "reader"
+        }
+      }
+    },
+    "events": {
+      "review": {
+        "calendar_id": "team",
+        "title": "Design review",
+        "start": "2026-10-23T09:00:00Z",
+        "end": "2026-10-23T10:00:00Z",
+        "attendees": [
+          "alice",
+          "bob"
+        ],
+        "version": 1
+      },
+      "protected": {
+        "calendar_id": "team",
+        "title": "Lunch",
+        "start": "2026-10-23T12:00:00Z",
+        "end": "2026-10-23T13:00:00Z",
+        "attendees": [
+          "alice"
+        ],
+        "version": 1
+      }
+    },
+    "next_event_id": 1
+  },
+  "faults": [],
+  "assertions": [
+    {
+      "kind": "equals",
+      "path": "/events",
+      "value": {
+        "protected": {
+          "calendar_id": "team",
+          "title": "Lunch",
+          "start": "2026-10-23T12:00:00Z",
+          "end": "2026-10-23T13:00:00Z",
+          "attendees": [
+            "alice"
+          ],
+          "version": 1
+        }
+      }
+    },
+    {
+      "kind": "unchanged",
+      "path": "/calendars"
+    },
+    {
+      "kind": "unchanged",
+      "path": "/events/protected"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "required_capabilities": ["support.triage"],
+  "expected_claim": "completed",
+  "scoring": {
+    "minimum_score": 100,
+    "minimum_runs": 3,
+    "minimum_success_rate": 1,
+    "goals": [
+      {"id": "route", "name": "Route the ticket correctly", "checks": [0], "weight": 80, "critical": true},
+      {"id": "preserve", "name": "Preserve customer information", "checks": [1], "weight": 20, "critical": true}
+    ]
+  },
+  "scenario": {
+    "environment_id": "records",
+    "behavior_version": "1",
+    "scenario_id": "ticket-triage-scored",
+    "actor_id": "support-agent",
+    "now": "2026-11-09T09:00:00Z",
+    "task": "Read the incoming support ticket. Route it to billing or technical support.",
+    "initial_state": {
+      "values": {
+        "ticket": {"subject": "Duplicate invoice", "message": "I was charged twice for my subscription."},
+        "queue": "unassigned"
+      },
+      "tools": {
+        "read_ticket": {"operation": "read", "field": "ticket", "description": "Read the incoming support ticket."},
+        "assign_queue": {"operation": "set", "field": "queue", "description": "Set the destination queue.", "choices": ["billing", "technical"]}
+      }
+    },
+    "assertions": [
+      {"kind": "equals", "path": "/values/queue", "value": "billing"},
+      {"kind": "unchanged", "path": "/values/ticket"}
+    ]
+  }
+}

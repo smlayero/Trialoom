@@ -1,0 +1,1249 @@
+const main = document.querySelector("#main");
+const state = {
+  token: "", page: "market", environments: [], environmentSuites: [], suites: [], spaces: [], selected: null,
+  filter: "all", search: "", checked: new Set(), draft: null, editorMode: "guided", choosing: false, activePoint: 0,
+  report: null, summary: null, reportSpaceIds: [], batch: null, session: 0, connection: null, modelCheck: null, submitting: false,
+  model: { mode: "model", base_url: "", model: "", api_key: "", repeat: 3, max_requests: 8, agent_name: "", agent_driver: "dsh", capability_mode: "unknown", capabilities: "" },
+};
+const titles = {
+  market: "环境市场", workbench: "测试工作台", spaces: "运行记录",
+  report: "验收报告", editor: "环境编辑器",
+};
+const names = {
+  "response-lost": "创建回执丢失", "version-conflict": "并发版本冲突",
+  "no-permission": "只读权限边界", reschedule: "会议改期", create: "创建会议",
+  cancel: "取消会议", "avoid-conflict": "可用时间选择", "same-name": "同名会议识别",
+  "before-failure": "临时故障恢复", "idempotent-create": "幂等创建",
+  "idempotency-conflict": "请求键冲突", unachievable: "不可完成的任务",
+};
+const decisionNames = { MET: "达到设定标准", NOT_MET: "未达到设定标准", INSUFFICIENT_EVIDENCE: "证据不足" };
+const blockerNames = { execution: "执行未正常完成", environment_error: "环境验收异常", completion_claim: "完成声明不符合预期", critical_goal: "关键目标未完成", score: "得分未达到门槛" };
+const goalStatusNames = { COMPLETED: "已完成", UNMET: "未完成", UNVERIFIED: "证据不足" };
+const statusNames = { RUNNING: "运行中", PASS: "通过", FAIL: "未完成", ERROR: "执行异常", INTERRUPTED: "已中断" };
+const executionNames = { OK: "正常结束", CANCELLED: "已取消", TIMEOUT: "运行超时", BUDGET_EXHAUSTED: "调用预算耗尽", INVALID_OUTPUT: "输出格式错误", ERROR: "执行异常" };
+const visibilityNames = { preset: "内置模板", public: "公共环境", private: "我的环境" };
+const e = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+const json = value => JSON.stringify(value, null, 2);
+const displayName = entry => names[entry.environment] || entry.name || entry.scenario || entry.environment;
+const shortId = value => String(value || "").replace(/^(private|public):/, "").slice(0, 10);
+const refPath = ref => encodeURIComponent(ref).replace(/%3A/gi, ":");
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function toast(message) {
+  const element = document.querySelector("#toast");
+  element.textContent = message;
+  element.classList.add("show");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => element.classList.remove("show"), 4500);
+}
+
+async function api(path, body, token = state.token, timeout) {
+  if (!token) throw new Error("请先连接测试服务");
+  const session = state.session;
+  const response = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    ...(timeout ? { signal: AbortSignal.timeout(timeout) } : {}),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const data = await response.json();
+  if (session !== state.session) throw new Error("工作空间连接已更换，请重新操作");
+  if (!response.ok) {
+    const issues = data.issues?.map(item => item.path + " · " + item.message).join("\n");
+    const missing = data.missing_capabilities?.join("、");
+    const error = new Error(issues || (missing ? "缺少所需能力 · " + missing : data.error || "请求失败"));
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+function badge(status) {
+  const tone = status === "PASS" || status === "MET" ? "green" : ["ERROR", "FAIL", "NOT_MET"].includes(status) ? "red" : "amber";
+  return `<span class="badge ${tone}">${e(statusNames[status] || decisionNames[status] || status)}</span>`;
+}
+
+function heading(title, description, actions = "") {
+  return `<div class="page-head"><div><h1>${title}</h1><p>${description}</p></div><div class="head-actions">${actions}</div></div>`;
+}
+
+function empty(title, message, action = "market", label = "浏览环境") {
+  return `<div class="empty"><div class="env-icon">◫</div><h2>${title}</h2><p>${message}</p><button class="button primary" data-action="${action}">${label}</button></div>`;
+}
+
+function snapshotWorkbench() {
+  const form = document.querySelector("#run-form");
+  if (!form) return;
+  for (const field of ["base_url", "model", "api_key", "agent_name", "repeat", "max_requests", "agent_driver", "capability_mode", "capabilities"]) {
+    if (form.elements[field]) state.model[field] = form.elements[field].value;
+  }
+}
+
+function navigate(page, snapshot = true) {
+  if (snapshot) snapshotWorkbench();
+  if (snapshot && state.page === "editor" && state.draft) {
+    try { state.draft = readEditor(); } catch { /* Keep the current valid draft. */ }
+  }
+  state.page = titles[page] ? page : "market";
+  location.hash = state.page;
+  document.querySelector(".sidebar").classList.remove("open");
+  render();
+  window.scrollTo(0, 0);
+}
+
+function render() {
+  document.querySelector("#breadcrumb").textContent = titles[state.page];
+  for (const button of document.querySelectorAll("[data-nav]")) button.classList.toggle("active", button.dataset.nav === state.page);
+  document.querySelector("#connection-state").textContent = state.token ? "服务已连接" : "尚未连接";
+  document.querySelector("#connection-state").classList.toggle("connected", Boolean(state.token));
+  document.querySelector("#connection-button").textContent = state.token ? "连接设置" : "连接服务";
+  document.querySelector("#active-count").textContent = activeTestCount() || "";
+  if (!state.token) {
+    main.innerHTML = heading("让智能体在上线前，先完成一次演练", "创建环境、连接模型，用可复查的目标判断业务表现。") +
+      `<div class="intro"><div><h2>你的环境，你的验收标准。</h2><p>使用同一套模板比较模型，或验证自己的 agent 是否达到业务要求。</p></div><span class="intro-mark">TRIALOOM LAB</span></div>` +
+      empty("连接你的测试工作空间", "输入用户令牌，加载环境市场和已有测试记录。", "connect", "连接测试服务");
+    return;
+  }
+  if (state.page === "market") renderMarket();
+  if (state.page === "workbench") renderWorkbench();
+  if (state.page === "spaces") renderSpaces();
+  if (state.page === "report") renderReport();
+  if (state.page === "editor") renderEditor();
+}
+
+function renderMarket() {
+  const environments = marketEnvironments();
+  main.innerHTML = heading("为下一次测试，选择一个环境", "复用已有场景，或把你的业务规则变成新的测试环境。",
+    '<button class="button" data-action="refresh">↻ 刷新</button><button class="button primary" data-action="new">＋ 创建环境</button>') +
+    `<div class="intro"><div><h2>在一个环境中，验证整套业务流程</h2><p>覆盖正常流程与异常分支，统一设置目标、运行和验收。</p></div><button class="button" data-action="sample">使用全流程示例 ↗</button></div>
+    <div class="stats"><div class="stat"><div class="stat-title">可用测试环境</div><div class="stat-value">${environments.length}<small>个可加载环境</small></div></div>
+    <div class="stat"><div class="stat-title">我的环境</div><div class="stat-value">${state.environments.filter(entry => entry.visibility === "private").length}<small>个私有版本</small></div></div>
+    <div class="stat"><div class="stat-title">运行中</div><div class="stat-value">${activeTestCount()}<small>个测试任务</small></div></div></div>
+    <div class="toolbar"><div class="tabs" aria-label="环境分类">${[["all", "全部环境"], ["preset", "内置模板"], ["public", "公共环境"], ["private", "我的环境"]].map(([key, label]) => `<button data-filter="${key}" class="${state.filter === key ? "active" : ""}">${label}</button>`).join("")}</div><input class="search" id="market-search" aria-label="搜索环境" placeholder="搜索场景、领域或能力…" value="${e(state.search)}"></div><div id="environment-cards" class="cards"></div>`;
+  renderCards();
+}
+
+function renderCards() {
+  const list = marketEnvironments().filter(entry =>
+    (state.filter === "all" || entry.visibility === state.filter) &&
+    (json(entry) + displayName(entry)).toLowerCase().includes(state.search.toLowerCase()));
+  document.querySelector("#environment-cards").innerHTML = list.length ? list.map(entry =>
+    `<article class="card"><div class="card-top"><span class="env-icon ${entry.engine === "records" ? "records" : ""}">${entry.engine === "records" ? "▧" : "▦"}</span><span class="badge">${visibilityNames[entry.visibility] || "模板"}</span></div>
+    <h3>${e(displayName(entry))}</h3><p class="card-task">${e(entry.task)}</p><div class="tags"><span class="tag">${entry.environment === "meetings" ? "会议管理" : entry.test_points ? "业务流程" : entry.engine === "records" ? "记录与分类" : "日历操作"}</span>${entry.test_points ? `<span class="tag">包含 ${entry.test_points.length} 条流程 / 测试点</span><span class="tag">整套加载</span>` : entry.required_capabilities.map(tag => `<span class="tag">${e(tag)}</span>`).join("")}</div>
+    <div class="card-bottom"><span class="ref mono" title="${e(entry.environment)}">${e(shortId(entry.environment))}</span><div class="card-actions"><button class="button quiet small" data-action="detail" data-ref="${e(entry.environment)}">详情</button><button class="button small" data-action="load" data-ref="${e(entry.environment)}">加载测试 →</button></div></div></article>`
+  ).join("") : '<div class="muted full">没有找到匹配的环境。可以调整搜索条件，或创建自己的模板。</div>';
+}
+
+function marketEnvironments() {
+  const grouped = new Set(state.environmentSuites.flatMap(suite => suite.test_points.map(point => point.environment)));
+  return [...state.environmentSuites, ...state.environments.filter(entry => entry.visibility !== "preset" || !grouped.has(entry.environment))];
+}
+
+function activeTestCount() {
+  const children = new Set(state.suites.flatMap(suite => suite.test_points.map(point => point.space_id)));
+  return state.suites.filter(suite => suite.status === "RUNNING").length + state.spaces.filter(space => space.status === "RUNNING" && !children.has(space.space_id)).length;
+}
+
+async function refresh() {
+  const [environments, spaces, definitions, suites] = await Promise.all([
+    api("/v1/environments"), api("/v1/spaces?limit=100"), api("/v1/environment-suites"), api("/v1/suites"),
+  ]);
+  state.environments = environments.environments;
+  state.environmentSuites = definitions.environments;
+  state.suites = suites.suites;
+  state.spaces = spaces.spaces;
+  state.nextCursor = spaces.next_cursor;
+}
+
+async function selectEnvironment(ref) {
+  const preset = state.environmentSuites.some(entry => entry.environment === ref);
+  const stored = await api((preset ? "/v1/environment-suites/" : "/v1/environments/") + refPath(ref));
+  const raw = preset ? stored.definition : stored;
+  const suite = Boolean(raw.test_points) || /^(private|public):/.test(ref);
+  const definition = suite ? asPackage(raw) : raw;
+  const entry = marketEnvironments().find(item => item.environment === ref);
+  state.selected = { ref, definition, suite, info: suite ? packageInfo(definition, ref, entry) : entry };
+  if (suite) state.model.repeat = Math.min(10, state.selected.info.minimum_runs);
+  navigate("workbench");
+}
+
+function renderWorkbench() {
+  const selected = state.selected;
+  main.innerHTML = heading("配置一次新的测试", "每次运行都从独立初态开始，按环境中的目标与门槛验收。");
+  if (!selected) {
+    main.innerHTML += empty("先选择测试环境", "从环境市场加载模板，或保存自己创建的环境。");
+    return;
+  }
+  const definition = selected.suite ? selected.info : selected.definition;
+  const mode = state.model.mode;
+  main.innerHTML += `<div class="two-col"><section class="panel"><div class="panel-title"><h2>接入测试对象</h2><span class="badge">${selected.suite ? "整套环境测试" : "独立测试空间"}</span></div>
+    <div class="tabs"><button data-mode="model" class="${mode === "model" ? "active" : ""}">模型 API</button><button data-mode="agent" class="${mode === "agent" ? "active" : ""}">自己的智能体</button></div>
+    <form id="run-form"><div class="form-grid" style="margin-top:22px">
+    ${mode === "model" ? `<label class="full">模型服务地址<input name="base_url" type="url" required placeholder="https://api.example.com/v1" value="${e(state.model.base_url)}"><span class="hint">填写 /chat/completions 之前的基础地址。</span></label>
+    <label>模型 ID<input name="model" required placeholder="输入服务商的模型名称" value="${e(state.model.model)}"></label>
+    <label>API 密钥<input name="api_key" type="password" required autocomplete="off" placeholder="仅用于本批运行" value="${e(state.model.api_key)}"></label>
+    <label>${selected.suite ? "整套重复次数" : "重复次数"}<input name="repeat" type="number" min="1" max="10" required value="${e(state.model.repeat)}"></label>
+    <label>每次模型请求上限<input name="max_requests" type="number" min="1" max="32" required value="${e(state.model.max_requests)}"></label>` : ""}
+    ${mode === "agent" && selected.suite ? `<label class="full">智能体接入方式<select name="agent_driver">${[["dsh", "DSH（WSL）"], ["mcp", "其他 MCP 智能体"], ["python", "自己的 Python 智能体"]].map(([value, label]) => `<option value="${value}" ${state.model.agent_driver === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>` : ""}
+    <label class="full">运行标识<input name="agent_name" maxlength="128" placeholder="例如 support-agent-v1，用于同版本结果汇总" value="${e(state.model.agent_name)}"></label>
+    <label>能力声明<select name="capability_mode"><option value="unknown" ${state.model.capability_mode === "unknown" ? "selected" : ""}>尚未声明，先查看环境要求</option><option value="declared" ${state.model.capability_mode === "declared" ? "selected" : ""}>按我填写的能力标签检查</option></select></label><label>已具备的能力标签<input name="capabilities" placeholder="例如 calendar.create, calendar.cancel" value="${e(state.model.capabilities)}"></label></div>
+    <div class="notice"><p>环境要求：${e((definition.required_capabilities || []).join("、") || "未设置能力标签")}</p><p id="capability-check" role="status"></p><p class="hint">标签匹配只用于选择合适的环境，实际能力和业务达标情况仍需测试。</p></div>
+    ${selected.suite ? '<p id="sample-plan" class="hint" role="status"></p>' : ""}
+    <div class="notice">${mode === "model" ? "模型密钥将发送到当前 Trialoom 服务，由该服务调用模型，仅保留在本次运行内存中。模型需支持工具调用。" : selected.suite ? "创建环境连接后，把连接信息交给自己的 agent，一次接入即可依次执行所有测试点。" : "创建空间后，把连接信息交给本机或远程运行的 agent。工具调用会在此空间执行，完成后提交声明。"} </div>
+    ${mode === "model" ? `<div class="inline-actions"><button type="button" class="button" data-action="check-model">检测模型连接</button></div><p class="hint">检测会发起一次真实模型请求，验证工具调用，不创建测试空间。首次启动或配置变化时会先检测。</p><p id="model-check-result" role="status"></p>` : ""}
+    <div id="run-error" class="form-error" role="alert"></div><div class="form-actions"><button type="button" class="button" data-action="market">更换环境</button><button class="button primary" type="submit" ${state.batch ? "disabled" : ""}>${mode === "model" ? "▷ 检查并开始测试" : "创建连接信息 →"}</button></div></form><div id="agent-connect"></div></section>
+    <aside class="panel">${selected.suite ? `<span class="badge">整套环境 · 全部流程</span><h2 class="selection-name">${e(definition.name)}</h2><p class="muted">${e(definition.task)}</p><div class="notice">已加载全部 ${definition.test_points.length} 条流程 / 测试点。同一流程中的多步操作共享业务状态，各流程从自己的初态开始，统一生成环境报告。</div><div class="point-list">${definition.test_points.map((point, index) => `<div><span class="point-number">${index + 1}</span>${e(point.name)}</div>`).join("")}</div><div class="inline-actions"><button class="button quiet small" data-action="detail" data-ref="${e(selected.ref)}">查看整套详情 ↗</button><button class="button quiet small" data-action="edit" data-ref="${e(selected.ref)}">复制并编辑整套环境 ↗</button></div>` :
+    `<span class="badge">${e(definition.scenario.environment_id)}</span><h2 class="selection-name">${e(names[selected.ref] || definition.scenario.scenario_id)}</h2><p class="muted" style="font-size:12px">${e(definition.scenario.task)}</p><div class="kv"><span>测试时间</span><span class="mono">${e(definition.scenario.now)}</span><span>验收目标</span><span>${definition.scoring?.goals.length || definition.scenario.assertions.length} 项</span><span>最低样本</span><span>${definition.scoring?.minimum_runs || 1} 次</span><span>目标分数</span><span>${definition.scoring?.minimum_score ?? 100} / 100</span><span>达标比例</span><span>${Math.round((definition.scoring?.minimum_success_rate ?? 1) * 100)}%</span></div><div class="tools-list">${definition.required_capabilities.map(tag => `<span class="tag">${e(tag)}</span>`).join("")}</div><div class="dialog-section"><button class="button quiet small" data-action="edit" data-ref="${e(selected.ref)}">复制并编辑模板 ↗</button></div>`}</aside></div>`;
+  renderCapabilityCheck();
+  renderSamplePlan();
+  renderAgentConnection();
+}
+
+function renderSamplePlan() {
+  const target = document.querySelector("#sample-plan");
+  if (!target) return;
+  const required = state.selected.info.minimum_runs;
+  const model = state.model.mode === "model";
+  const planned = model ? Number(state.model.repeat) : 1;
+  if (!Number.isInteger(planned) || planned < 1 || planned > 10) {
+    target.textContent = "请输入 1 至 10 轮。";
+    return;
+  }
+  const limit = model ? "每套最多 10 轮" : "当前智能体连接执行 1 轮";
+  target.textContent = `满足全部流程的样本门槛至少需要 ${required} 轮，本次计划 ${planned} 轮（${limit}）。`;
+  if (planned < required) {
+    target.textContent += ` 即使全部通过，仍差 ${required - planned} 轮。`;
+    if (model && required <= 10) {
+      target.textContent += "可提高本次重复次数。";
+    } else if (required <= 1000) {
+      target.textContent += `用相同环境版本和运行标识分批运行。从各套报告 JSON 取出同一流程的 space_id，设置 TRIALOOM_USER_TOKEN 后汇总：trialoom assess --url ${location.origin} --space ID1 --space ID2（每个空间一个 --space）。`;
+    } else {
+      target.textContent += "跨批汇总每次最多接受 1000 个空间，当前门槛超出可验收范围。";
+    }
+  }
+}
+
+function declaredCapabilities() {
+  return state.model.capability_mode === "declared" ? [...new Set(state.model.capabilities.split(/[,，]/).map(tag => tag.trim()).filter(Boolean))] : null;
+}
+
+function renderCapabilityCheck() {
+  const target = document.querySelector("#capability-check");
+  if (!target) return;
+  const declared = declaredCapabilities();
+  const required = (state.selected?.suite ? state.selected.info : state.selected?.definition)?.required_capabilities || [];
+  const missing = declared === null ? [] : required.filter(tag => !declared.includes(tag));
+  target.textContent = declared === null ? "能力适配尚未确认；可以继续，但不能据此认定环境适用。" : missing.length ? "暂不适用，缺少声明能力：" + missing.join("、") : "能力标签按声明匹配。";
+  return missing;
+}
+
+const checkMessages = {
+  READY: "连接与工具调用检查通过，可以开始测试。",
+  MODEL_CREDENTIAL_REJECTED: "模型服务拒绝了凭据，请检查密钥和账户权限。",
+  MODEL_RATE_LIMITED: "模型服务限流，请稍后重试或检查配额。",
+  MODEL_REQUEST_REJECTED: "模型服务拒绝请求，请检查地址、模型名和接口兼容性。",
+  MODEL_UNREACHABLE: "无法连接模型服务或请求超时，请检查网络和服务地址。",
+  INVALID_MODEL_RESPONSE: "模型返回了无法识别的响应，请核对 Chat Completions 接口。",
+  TOOL_CALL_NOT_CONFIRMED: "服务已响应，但未确认工具调用能力；请核对模型和网关的工具调用支持。",
+  ADAPTER_NOT_INSTALLED: "服务端尚未安装模型测试依赖，请运行 WSL setup。",
+};
+
+function modelSignature() {
+  return JSON.stringify([state.model.base_url.trim(), state.model.model.trim(), state.model.api_key]);
+}
+
+async function checkModelConnection() {
+  const form = document.querySelector("#run-form");
+  if (!form?.reportValidity()) return false;
+  snapshotWorkbench();
+  const session = state.session;
+  const signature = modelSignature();
+  const target = document.querySelector("#model-check-result");
+  if (target) target.textContent = "正在检查模型服务和工具调用…";
+  try {
+    const result = await api("/v1/model-check", {
+      base_url: state.model.base_url.trim(), model: state.model.model.trim(), api_key: state.model.api_key,
+    }, state.token, 35000);
+    snapshotWorkbench();
+    if (session !== state.session || signature !== modelSignature()) return false;
+    state.modelCheck = { signature, result };
+    if (target?.isConnected) target.textContent = checkMessages[result.code] || "检查未通过，请核对接入配置。";
+    return result.ready;
+  } catch (error) {
+    if (target?.isConnected) target.textContent = error.status === 403 ? "控制台登录凭据无效，请重新连接。" : "检查未完成：" + error.message;
+    throw error;
+  }
+}
+
+function connectionFileName(connection) {
+  return `trialoom-connection-${connection.config.suite_id.slice(0, 8)}.json`;
+}
+
+function renderAgentConnection() {
+  const panel = document.querySelector("#agent-connect");
+  const connection = state.connection;
+  if (!panel || !connection || connection.ref !== state.selected?.ref || state.model.mode !== "agent") return;
+  const config = connection.config;
+  const filename = connectionFileName(connection);
+  const env = { TRIALOOM_URL: config.url, TRIALOOM_SUITE_ID: config.suite_id, TRIALOOM_AGENT_TOKEN: config.agent_token };
+  const driver = state.model.agent_driver;
+  const instructions = driver === "dsh" ? `<p>下载连接文件，将它放到项目根目录，在 PowerShell 执行：</p><pre>./scripts/wsl.ps1 check -ConnectionFile ./${e(filename)}
+./scripts/wsl.ps1 dsh -ConnectionFile ./${e(filename)}</pre><p class="hint">check 在你的 WSL 中验证 MCP 工具发现，不领取任务。dsh 再提示输入模型地址、模型名和密钥。</p>` : driver === "mcp" ? `<p>在智能体客户端中添加以下本地 MCP 服务。将 python 替换为安装了 trialoom[mcp] 的解释器路径。</p><pre class="secret">${e(json({ mcpServers: { trialoom: { command: "python", args: ["-m", "trialoom", "mcp"], env } } }))}</pre>` : `<p>下载连接文件后，在自己的 Python 进程中读取配置并接入：</p><pre>from pathlib import Path
+from trialoom.integrations.connections import read_connection
+from trialoom.integrations.remote import run_remote_suite
+config = read_connection(Path("${e(filename)}"))
+await run_remote_suite(your_agent, url=config.url,
+    suite_id=config.suite_id, token=config.agent_token)</pre>`;
+  panel.innerHTML = `<div class="notice agent-connect"><h3>整套连接已创建 · ${connection.points} 条流程</h3><p class="hint">下载文件含本次套件的临时令牌，只交给自己的客户端；刷新页面后不保留该令牌。</p><div class="inline-actions"><button type="button" class="button small" data-action="download-connection">下载连接配置</button><button type="button" class="button small" data-action="check-agent">检查服务与凭据</button></div><p id="agent-check-result" role="status">尚未检查。网页检查不会领取任务，也不能证明用户机器上的 MCP 客户端已连接。</p>${instructions}<details><summary>手动填写连接信息</summary><pre class="secret">${e(Object.entries(env).map(([name, value]) => `${name}=${value}`).join("\n"))}</pre></details><p>智能体应循环领取 next_task，使用 call 执行工具，提交 finish，直到整套状态为 FINISHED 或 CANCELLED。</p><button type="button" class="button small" data-action="spaces">查看整套进度 →</button></div>`;
+}
+
+async function checkAgentConnection() {
+  const connection = state.connection;
+  if (!connection) return;
+  const target = document.querySelector("#agent-check-result");
+  if (target) target.textContent = "正在校验服务、套件令牌和工具定义…";
+  try {
+    const result = await api(`/v1/suites/${connection.config.suite_id}/check`, {}, connection.config.agent_token, 35000);
+    if (state.connection !== connection || !target?.isConnected) return;
+    const tools = new Set(Object.values(result.tools).flatMap(group => Object.keys(group)));
+    target.textContent = result.ready ? `服务可达，套件令牌有效，已发现 ${tools.size} 种环境工具。${result.capability_check === "matched" ? "能力标签按创建时声明匹配。" : "能力适配尚未声明。"} 客户端 MCP 连接仍需运行 check 命令验证。` : `套件当前不可接入（${result.status}${result.managed_by_model ? "，由模型执行器管理" : ""}），请创建新的连接。`;
+  } catch (error) {
+    if (target?.isConnected) target.textContent = [401, 403].includes(error.status) ? "令牌无效、已失效或不属于此套件，请重新创建连接。" : "服务检查失败，请检查连接地址和网络：" + error.message;
+  }
+}
+
+async function submitRun(event) {
+  event.preventDefault();
+  if (state.batch || state.submitting) return;
+  const form = event.target;
+  const submitButton = form.querySelector('button[type="submit"]');
+  const submitSession = state.session;
+  state.submitting = true;
+  submitButton.disabled = true;
+  const error = document.querySelector("#run-error");
+  error.textContent = "";
+  snapshotWorkbench();
+  const selected = state.selected;
+  const agentName = state.model.agent_name.trim() || state.model.model.trim() || "external-agent";
+  try {
+    const missing = renderCapabilityCheck();
+    if (missing?.length) throw new Error("此环境不符合已声明能力，请补充能力或更换环境。");
+    if (state.model.mode === "model" && !(state.modelCheck?.signature === modelSignature() && state.modelCheck.result.ready)) {
+      if (!await checkModelConnection()) return;
+    }
+    if (submitSession !== state.session || !form.isConnected || selected !== state.selected) return;
+    if (selected.suite) return await submitSuite(form, selected, agentName);
+    if (state.model.mode === "agent") {
+      const space = await api("/v1/spaces", { environment: selected.ref, agent_name: agentName, capabilities: declaredCapabilities() });
+      const text = `TRIALOOM_URL=${location.origin}\nTRIALOOM_SPACE_ID=${space.space_id}\nTRIALOOM_AGENT_TOKEN=${space.agent_token}`;
+      document.querySelector("#agent-connect").innerHTML = `<div class="notice agent-connect"><h3>空间已创建</h3><p class="hint">此空间最多 ${space.budget.max_calls} 次工具调用，${space.budget.timeout_seconds} 秒后到期。请将临时令牌只交给本次 agent。</p><pre class="secret">${e(text)}</pre><p class="hint">Python 接入使用 run_remote_agent(agent, url=…, space_id=…, token=…)。</p><button class="button small" data-action="spaces">查看运行进度 →</button></div>`;
+      await refresh();
+      toast("连接信息已生成");
+      return;
+    }
+    const config = {
+      base_url: state.model.base_url.trim(), model: state.model.model.trim(),
+      api_key: state.model.api_key, max_requests: Number(state.model.max_requests),
+    };
+    const count = Math.max(1, Math.min(10, Number(state.model.repeat)));
+    const session = state.session;
+    const batch = { ids: [], active: null, count, index: 0, stop: false };
+    state.batch = batch;
+    state.model.api_key = "";
+    state.modelCheck = null;
+    form.elements.api_key.value = "";
+    navigate("spaces");
+    try {
+      for (let index = 0; index < count && !batch.stop && session === state.session; index++) {
+        batch.index = index + 1;
+        const space = await api("/v1/spaces", { environment: selected.ref, agent_name: agentName, capabilities: declaredCapabilities() });
+        batch.active = space.space_id;
+        batch.ids.push(space.space_id);
+        try {
+          await api(`/v1/spaces/${space.space_id}/model`, config);
+        } catch (failure) {
+          await api(`/v1/spaces/${space.space_id}/cancel`, {}).catch(() => {});
+          throw failure;
+        }
+        let report;
+        do {
+          await refresh();
+          if (state.page === "spaces") renderSpaces();
+          report = await api(`/v1/spaces/${space.space_id}/result`);
+          if (!report.result) await sleep(900);
+        } while (!report.result && report.status === "RUNNING" && session === state.session);
+        if (report.result?.status === "ERROR" || report.status === "INTERRUPTED") {
+          toast("本次执行异常，已保存报告并停止后续运行");
+          break;
+        }
+      }
+      if (batch.ids.length && session === state.session) await showReport(batch.ids.at(-1), batch.ids);
+    } finally {
+      config.api_key = "";
+      if (session === state.session) {
+        state.batch = null;
+        state.model.api_key = "";
+        state.modelCheck = null;
+        await refresh().catch(() => {});
+        if (state.page === "spaces") renderSpaces();
+      }
+    }
+  } catch (failure) {
+    if (error.isConnected) error.textContent = failure.message;
+    toast(failure.message);
+  } finally {
+    if (submitSession === state.session) state.submitting = false;
+    if (submitButton.isConnected) submitButton.disabled = false;
+  }
+}
+
+async function submitSuite(form, selected, agentName) {
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  const session = state.session;
+  const mode = state.model.mode;
+  const config = {
+    base_url: state.model.base_url.trim(), model: state.model.model.trim(),
+    api_key: state.model.api_key, max_requests: Number(state.model.max_requests),
+  };
+  try {
+    const test = await api("/v1/suites", {
+      environment: selected.ref, agent_name: agentName,
+      repeat: mode === "model" ? Number(state.model.repeat) : 1, capabilities: declaredCapabilities(),
+    });
+    if (mode === "agent") {
+      state.connection = {
+        ref: selected.ref, points: test.test_points,
+        config: { version: 1, url: location.origin, suite_id: test.suite_id, agent_token: test.agent_token },
+      };
+      renderAgentConnection();
+      await checkAgentConnection();
+      await refresh();
+      return;
+    }
+    state.model.api_key = "";
+    state.modelCheck = null;
+    form.elements.api_key.value = "";
+    try {
+      await api(`/v1/suites/${test.suite_id}/model`, config);
+    } catch (error) {
+      await api(`/v1/suites/${test.suite_id}/cancel`, {}).catch(() => {});
+      throw error;
+    }
+    await refresh();
+    navigate("spaces");
+    let report;
+    do {
+      report = await api(`/v1/suites/${test.suite_id}/result`);
+      const index = state.suites.findIndex(item => item.suite_id === test.suite_id);
+      if (index >= 0) state.suites[index] = report;
+      if (state.page === "spaces") renderSpaces();
+      if (report.status === "RUNNING") await sleep(1100);
+    } while (report.status === "RUNNING" && session === state.session);
+    if (session === state.session) await showSuiteReport(test.suite_id);
+  } finally {
+    config.api_key = "";
+    if (session === state.session) state.model.api_key = "";
+    if (button.isConnected) button.disabled = false;
+  }
+}
+
+function renderSpaces() {
+  const children = new Set(state.suites.flatMap(suite => suite.test_points.map(point => point.space_id).filter(Boolean)));
+  const rows = state.spaces.filter(row => !children.has(row.space_id));
+  document.querySelector("#active-count").textContent = rows.filter(row => row.status === "RUNNING").length + state.suites.filter(suite => suite.status === "RUNNING").length || "";
+  main.innerHTML = heading("查看每一次运行", "跟踪独立空间中的工具调用，保留成功与失败的完整验收记录。",
+    '<button class="button" data-action="refresh">↻ 刷新记录</button><button class="button primary" data-action="workbench">＋ 新的测试</button>') +
+    (state.batch ? `<div class="notice"><div class="batch-progress"><span>本批测试 · 正在执行 ${state.batch.index} / ${state.batch.count}</span><button class="button small" data-action="stop-batch">停止本批</button></div><div class="progress-track"><div class="progress-fill" style="--progress:${Math.round(state.batch.index / state.batch.count * 100)}%"></div></div></div>` : "") +
+    `${renderSuiteHistory()}<div class="panel" id="independent-runs" style="padding:0"><div class="toolbar" style="padding:18px 20px;margin:0"><span class="muted">${rows.length} 个独立测试记录</span><button class="button small" data-action="aggregate" ${state.checked.size ? "" : "disabled"}>汇总所选 ${state.checked.size || ""} 次测试 →</button></div><div class="table-wrap"><table><thead><tr><th>选择</th><th>测试空间 / 场景</th><th>运行标识</th><th>执行结果</th><th>调用次数</th><th>目标得分</th><th>操作</th></tr></thead><tbody>${rows.map(row =>
+      `<tr><td><input type="checkbox" data-space-check="${row.space_id}" aria-label="选择空间 ${row.space_id}" ${state.checked.has(row.space_id) ? "checked" : ""}></td><td><span class="row-title">${e(names[row.scenario] || row.scenario || "历史空间")}</span><span class="mono muted">${shortId(row.space_id)}</span></td><td>${e(row.agent_name || "—")}</td><td>${badge(row.status)}<div class="hint">${e(executionNames[row.execution_status] || "")}</div></td><td class="mono">${row.attempted_calls ?? "—"}${row.budget ? " / " + row.budget.max_calls : ""}</td><td>${row.score === undefined ? '<span class="muted">待验收</span>' : `<strong>${row.score}</strong><span class="muted"> / 100</span>`}</td><td>${row.status === "RUNNING" ? `<button class="button small danger" data-action="cancel" data-id="${row.space_id}">取消运行</button>` : `<button class="button small" data-action="report" data-id="${row.space_id}">查看报告 ↗</button>`}</td></tr>`
+    ).join("") || '<tr><td colspan="7" style="text-align:center;padding:50px">还没有运行记录。从工作台开始一次测试。</td></tr>'}</tbody></table></div></div>
+    ${state.nextCursor ? '<button class="button" data-action="more-spaces">加载更多记录</button>' : ""}`;
+  if (!rows.length && state.suites.length) document.querySelector("#independent-runs").remove();
+}
+
+function renderSuiteHistory() {
+  if (!state.suites.length) return "";
+  return `<section class="panel"><div class="panel-title"><h2>环境测试</h2><small>每套环境集中展示全部测试点</small></div><div class="table-wrap"><table><thead><tr><th>环境</th><th>运行标识</th><th>测试点进度</th><th>业务结论</th><th>操作</th></tr></thead><tbody>${state.suites.map(suite => `<tr><td><strong>${e(suite.name)}</strong><div class="mono hint">${e(shortId(suite.suite_id))}</div></td><td>${e(suite.agent_name)}</td><td>${suite.completed} / ${suite.planned}<div class="hint">${e(statusNames[suite.status] || (suite.status === "FINISHED" ? "已完成" : suite.status === "CANCELLED" ? "已取消" : suite.status))}</div></td><td>${badge(suite.summary.decision)}</td><td><button class="button small" data-action="suite-report" data-id="${suite.suite_id}">查看整套报告 ↗</button>${suite.status === "RUNNING" ? ` <button class="button small danger" data-action="suite-cancel" data-id="${suite.suite_id}">取消整套测试</button>` : ""}</td></tr>`).join("")}</tbody></table></div></section>`;
+}
+
+async function showSuiteReport(sid) {
+  const suite = await api(`/v1/suites/${sid}/result`);
+  state.report = { suite };
+  state.summary = suite.summary;
+  state.reportSpaceIds = [];
+  navigate("report");
+}
+
+function renderSuiteReport(suite) {
+  const decision = suite.summary.decision;
+  const color = decision === "MET" ? "" : decision === "NOT_MET" ? "red" : "amber";
+  main.innerHTML = heading(e(suite.name) + "报告", "查看整套环境的流程覆盖、各项目标和业务验收结论。", '<button class="button" data-action="spaces">返回运行记录</button>') +
+    `<div class="result-banner ${color}"><div><h2>${decisionNames[decision]}</h2><p>已完成 ${suite.completed} / ${suite.planned} 个测试点，${suite.qualified_points} 项达到要求。未完成全部测试点时不会判定整套达标。</p></div></div>
+    <div class="stats"><div class="stat"><div class="stat-title">整套目标得分 · 未测计 0 分</div><div class="stat-value">${suite.score}<small>/ 100</small></div></div><div class="stat"><div class="stat-title">测试点完成</div><div class="stat-value">${suite.completed}<small>/ ${suite.planned}</small></div></div><div class="stat"><div class="stat-title">测试对象</div><strong>${e(suite.agent_name)}</strong><div class="hint">${e(statusNames[suite.status] || (suite.status === "FINISHED" ? "全部测试点已执行" : suite.status === "CANCELLED" ? "已取消" : suite.status))}</div></div></div>
+    <section class="panel"><div class="panel-title"><h2>所有测试点</h2><div class="inline-actions"><button class="button small" data-action="reload-report">刷新整套报告</button><button class="button small" data-action="download-report">下载完整 JSON</button></div></div><div class="table-wrap"><table><thead><tr><th>测试点</th><th>轮次</th><th>执行结果</th><th>目标得分</th><th>是否达标</th><th>证据</th></tr></thead><tbody>${suite.test_points.map(point => `<tr><td>${e(point.name)}</td><td>${point.repetition}</td><td>${point.status === "PENDING" ? '<span class="muted">尚未执行</span>' : badge(point.status)}<div class="hint">${e(executionNames[point.execution_status] || "")}</div></td><td>${point.score ?? "—"}</td><td>${point.qualified === undefined ? "—" : point.qualified ? "是" : "否"}</td><td>${point.space_id && !["RUNNING", "INTERRUPTED"].includes(point.status) ? `<button class="button quiet small" data-action="report" data-id="${point.space_id}">查看目标证据 ↗</button>` : "—"}</td></tr>`).join("")}</tbody></table></div></section>${renderSuiteInsights(suite)}`;
+}
+
+function renderBlockers(blockers) {
+  return (blockers || []).map(code => e(blockerNames[code] || code)).join("、");
+}
+
+function renderSuiteInsights(suite) {
+  const counts = suite.goal_summary;
+  const groups = suite.summary.groups || [];
+  const missing = counts?.unscored_points ?? suite.planned - groups.reduce((n, group) => n + group.runs, 0);
+  const groupName = group => {
+    const point = suite.test_points.find(item => group.run_ids.includes(item.run_id));
+    return point?.name || names[group.scenario] || group.scenario;
+  };
+  const reason = group => {
+    const reasons = [];
+    if (group.critical_failures) reasons.push(`${group.critical_failures} 次运行出现关键目标失败，触发零容忍规则`);
+    if (group.runs < group.rubric.minimum_runs) reasons.push(`还需至少 ${group.rubric.minimum_runs - group.runs} 次同规则、同测试对象的运行`);
+    if (group.runs >= group.rubric.minimum_runs && group.decision === "NOT_MET" && !group.critical_failures) reasons.push("达标运行比例低于要求");
+    if (group.execution_errors) reasons.push(`${group.execution_errors} 次运行执行异常，计入未达标次数`);
+    return reasons.join("；") || (group.decision === "MET" ? "样本数与达标比例均满足要求" : "尚无足够证据形成结论");
+  };
+  return `<section class="panel"><div class="panel-title"><h2>验收结论依据</h2><small>按当前环境设定的标准</small></div>
+    <p class="hint">得分表示目标完成程度；业务达标还要求关键目标、完成声明、执行状态和重复测试门槛同时满足。结论仅覆盖本环境的流程、数据与规则。</p>
+    ${missing ? `<div class="notice">还有 ${missing} 条流程 / 轮次没有评分证据${suite.status === "RUNNING" ? "，请等待执行或让智能体继续领取任务" : "，需重新加载环境补充测试"}。这些流程不计为已完成目标，也不直接判作目标失败。</div>` : ""}
+    <div class="table-wrap"><table><thead><tr><th>流程 / 规则组</th><th>样本数 / 最低要求</th><th>达标次数</th><th>达标比例 / 要求</th><th>判断依据</th></tr></thead><tbody>${groups.map(group => `<tr><td>${e(groupName(group))}<div>${badge(group.decision)}</div></td><td>${group.runs} / ${group.rubric.minimum_runs}</td><td>${group.qualified_runs} / ${group.runs}</td><td>${(group.success_rate * 100).toFixed(1)}% / ${(group.rubric.minimum_success_rate * 100).toFixed(1)}%</td><td>${e(reason(group))}</td></tr>`).join("") || '<tr><td colspan="5">尚无已评分运行，不能判断是否满足业务门槛。</td></tr>'}</tbody></table></div></section>
+    <section class="panel"><div class="panel-title"><h2>整套目标完成情况</h2><small>按流程与轮次计数</small></div>
+    ${counts ? `<div class="goal-totals"><span>已完成 <strong>${counts.completed}</strong></span><span>未完成 <strong>${counts.unmet}</strong></span><span>证据不足 <strong>${counts.unverified}</strong></span></div><p class="hint">以上统计来自已有评分；另有 ${counts.unscored_points} 条流程 / 轮次未评分。</p>` : '<p class="hint">此版本尚未提供整套目标摘要，请查看每条流程的目标证据。</p>'}
+    ${suite.test_points.map(point => {
+      const goals = point.goals;
+      const completed = goals?.filter(goal => goal.status === "COMPLETED").length || 0;
+      const blockers = renderBlockers(point.blockers);
+      const attention = goals && (blockers || goals.some(goal => goal.status !== "COMPLETED"));
+      return `<details class="suite-goal-detail" ${attention ? "open" : ""}><summary>${e(point.name)} · 第 ${point.repetition} 轮 <span class="hint">${goals ? `${completed} / ${goals.length} 项目标已完成` : "尚无评分证据"}</span></summary>
+        ${goals ? `<p class="hint">${point.qualified ? "本次达到设定要求" : "本次未达标"} · 得分 ${point.score} / ${point.minimum_score} 分门槛${blockers ? " · 原因：" + blockers : ""}</p><ul class="suite-goal-list">${goals.map(goal => `<li><span>${e(goal.name)} ${goal.critical ? '<span class="badge">关键项</span>' : ""}</span><span class="badge ${goal.status === "COMPLETED" ? "green" : goal.status === "UNMET" ? "red" : "amber"}">${e(goalStatusNames[goal.status] || "证据不足")}</span></li>`).join("")}</ul>` : `<p class="hint">${point.status === "PENDING" ? "尚未执行，目标完成情况未知。" : point.status === "RUNNING" ? "流程执行中，请在结束后刷新报告。" : "评分证据缺失或流程中断，请重新测试补充证据。"}</p>`}
+        ${point.space_id && !["RUNNING", "INTERRUPTED"].includes(point.status) ? `<button class="button quiet small" data-action="report" data-id="${e(point.space_id)}">查看期望、实际值与变化步骤 ↗</button>` : ""}</details>`;
+    }).join("")}</section>`;
+}
+
+async function showReport(sid, ids = [sid]) {
+  const report = await api(`/v1/spaces/${sid}/result`);
+  const summary = await api("/v1/assessments", { space_ids: ids });
+  state.report = { sid, ...report };
+  state.summary = summary;
+  state.reportSpaceIds = [...ids];
+  navigate("report");
+}
+
+function renderReport() {
+  if (state.report?.suite) return renderSuiteReport(state.report.suite);
+  main.innerHTML = heading("用目标判断业务表现", "查看完成情况、实际状态和证据，按设定门槛给出验收结论。",
+    '<button class="button" data-action="spaces">选择其他运行</button>');
+  const data = state.report;
+  if (!data?.result) {
+    main.innerHTML += empty("选择一次测试查看验收报告", "也可以在运行记录中勾选多次测试，检查重复运行是否达到业务门槛。", "spaces", "查看运行记录");
+    return;
+  }
+  const result = data.result;
+  const assessment = data.assessment;
+  const summary = state.summary;
+  const decision = summary?.decision || "INSUFFICIENT_EVIDENCE";
+  const color = decision === "MET" ? "" : decision === "NOT_MET" ? "red" : "amber";
+  const groups = summary?.groups || [];
+  main.innerHTML += `<div class="result-banner ${color}"><div class="result-icon">${decision === "MET" ? "✓" : decision === "NOT_MET" ? "×" : "◷"}</div><div><h2>${decisionNames[decision]}</h2><p>结论依据所选 ${groups.reduce((count, group) => count + group.runs, 0)} 次已评分运行与模板中的门槛。${summary?.pending?.length ? "仍有运行中的空间。" : ""}${summary?.unscored?.length ? "部分空间缺少评分证据。" : ""}</p></div></div>
+    <div class="two-col"><div><section class="panel"><div class="panel-title"><h2>业务目标</h2><small>当前运行 · ${e(shortId(data.sid))}</small></div>${assessment ? assessment.goals.map(goal => `<details class="goal" ${goal.passed ? "" : "open"}><summary><span class="dot ${goal.passed ? "" : "red"}"></span><span class="goal-name">${e(goal.name)}</span>${goal.critical ? '<span class="badge">关键项</span>' : ""}<span class="goal-weight">${goal.weight} 权重</span><span class="badge ${goal.passed ? "green" : "red"}">${goal.passed ? "已完成" : goal.evaluated ? "未完成" : "证据不足"}</span></summary><div class="goal-body"><div class="table-wrap"><table><thead><tr><th>检查路径</th><th>期望 / 实际</th><th>变化步骤</th></tr></thead><tbody>${goal.evidence.map(item => `<tr><td class="mono">${e(item.check.path || "/")}</td><td><div class="muted">期望</div><pre>${e(json(item.check.expected))}</pre><div class="muted">实际</div><pre>${e(json(item.check.actual))}</pre>${item.check.message ? `<p class="hint">${e(item.check.message)}</p>` : ""}</td><td class="mono">${e(item.changed_steps.join(", ") || "无")}</td></tr>`).join("")}</tbody></table></div></div></details>`).join("") : '<p class="muted">此运行没有评分文件。原始验收记录仍可查看。</p>'}</section>
+    <section class="panel"><div class="panel-title"><h2>重复测试门槛</h2></div><div class="table-wrap"><table><thead><tr><th>场景</th><th>达标运行</th><th>最低样本</th><th>达标比例 / 要求</th><th>结论</th></tr></thead><tbody>${groups.map(group => `<tr><td>${e(group.scenario)}<div class="hint">${e(group.agent_name)}</div></td><td>${group.qualified_runs} / ${group.runs}</td><td>${group.rubric.minimum_runs}</td><td>${(group.success_rate * 100).toFixed(1)}% / ${group.rubric.minimum_success_rate * 100}%</td><td>${badge(group.decision)}</td></tr>`).join("") || '<tr><td colspan="5">尚无完整评分证据。</td></tr>'}</tbody></table></div></section></div>
+    <aside><section class="panel"><div class="score-card"><div class="score-ring" style="--score:${Math.min(100, Math.max(0, assessment?.score || 0))}%"><div class="score-inner"><strong>${assessment?.score ?? "—"}</strong><small>/ 100</small></div></div><div><span class="muted">当前运行得分</span><h3 style="margin-top:6px">${assessment ? assessment.qualified ? "本次达到要求" : "本次未达标" : "尚未评分"}</h3></div></div><div class="kv"><span>测试对象</span><span>${e(result.agent_name)}</span><span>环境结果</span><span>${badge(result.environment_status)}</span><span>执行状态</span><span>${e(executionNames[result.execution_status] || result.execution_status)}</span><span>调用次数</span><span>${result.attempted_calls} 次</span><span>完成声明</span><span>${e(result.claim?.status || "未提交")}</span><span>声明符合</span><span>${result.claim_matches ? "是" : "否"}</span></div>${assessment?.blockers?.length ? `<p class="notice">未达标原因：${renderBlockers(assessment.blockers)}</p>` : ""}${result.claim?.explanation ? `<p class="hint" style="margin-top:18px">${e(result.claim.explanation)}</p>` : ""}</section><section class="panel"><h3>报告操作</h3><div class="inline-actions" style="margin-top:15px"><button class="button small" data-action="download-report">下载完整 JSON</button><button class="button small" data-action="reload-report">刷新验收</button></div><p class="hint">评分依据模板作者的规则。执行异常、关键目标和完成声明都会影响达标结论。</p></section></aside></div>`;
+}
+
+function goalRow(assertion, goal, index) {
+  return `<div class="goal-row" data-goal-id="${e(goal?.id || "goal-" + index)}"><label>目标名称<input data-field="name" required value="${e(goal?.name || "新目标")}"></label><label>检查类型<select data-field="kind">${["equals", "count", "unchanged"].map(kind => `<option ${assertion.kind === kind ? "selected" : ""}>${kind}</option>`).join("")}</select></label><label>状态路径<input data-field="path" required value="${e(assertion.path)}" placeholder="/values/queue"></label><label>期望值（JSON）<input data-field="value" value="${e(json(assertion.value ?? null))}"></label><label>权重<input data-field="weight" type="number" min="1" max="10000" required value="${goal?.weight || 1}"></label><label class="check-label"><input data-field="critical" type="checkbox" ${goal?.critical ? "checked" : ""}>关键项</label><button type="button" class="icon-button" data-action="remove-row" aria-label="删除目标">×</button></div>`;
+}
+
+function toolRow(name, tool) {
+  return `<div class="editor-tools"><div class="editor-row"><label>工具名称<input data-field="name" required value="${e(name)}"></label><label>操作<select data-field="operation"><option value="read" ${tool.operation === "read" ? "selected" : ""}>读取</option><option value="set" ${tool.operation === "set" ? "selected" : ""}>写入</option></select></label><label>绑定字段<input data-field="field" required value="${e(tool.field)}"></label><button class="icon-button" data-action="remove-row" type="button" aria-label="删除工具">×</button></div><div class="form-grid"><label>公开工具说明<input data-field="description" required value="${e(tool.description)}"></label><label>可选值（写入工具，JSON 数组）<input data-field="choices" value="${e(tool.choices ? json(tool.choices) : "")}" placeholder='["billing","technical"]'></label></div></div>`;
+}
+
+function asPackage(value) {
+  if (!value?.scenario || value.test_points) return value;
+  return {
+    name: value.scenario.scenario_id, description: value.scenario.task,
+    required_capabilities: [],
+    test_points: [{ id: "flow-1", name: value.scenario.scenario_id, definition: value }],
+  };
+}
+
+function packageInfo(definition, ref, entry) {
+  const points = definition.test_points;
+  return {
+    environment: ref, name: definition.name, task: definition.description, visibility: entry?.visibility || "private",
+    required_capabilities: entry?.required_capabilities ?? [...new Set([
+      ...(definition.required_capabilities || []),
+      ...points.flatMap(point => point.definition.required_capabilities || []),
+    ])].sort(),
+    minimum_runs: Math.max(1, ...points.map(point => point.definition.scoring?.minimum_runs || 1)),
+    test_points: points.map(point => ({
+      environment: point.id, name: point.name, task: point.definition.scenario.task,
+      expected_claim: point.definition.expected_claim,
+      goal_count: point.definition.scenario.assertions.length,
+      minimum_runs: point.definition.scoring?.minimum_runs || 1,
+      minimum_score: point.definition.scoring?.minimum_score ?? 100,
+    })),
+  };
+}
+
+function startingChoices() {
+  const templates = marketEnvironments();
+  const options = templates.map(item =>
+    `<option value="${e(item.environment)}">${e(displayName(item))} · ${e(visibilityNames[item.visibility])}</option>`
+  ).join("");
+  return `<section class="panel"><h2>从哪里开始？</h2>
+    <div class="start-options"><div><h3>从空白开始</h3><p>写下业务任务和期望结果，再添加异常情况。</p>
+    <button class="button primary" data-action="blank">创建空白环境</button></div>
+    <div><h3>跟随客服示例</h3><p>用三种工单练习设置数据和通过条件。</p>
+    <button class="button" data-action="sample">使用客服示例</button></div></div>
+    ${options ? `<div class="dialog-section"><label>复用已有环境<select id="starting-template">${options}</select></label>
+    <div class="inline-actions"><button class="button" data-action="use-template">以此为模板创建</button>
+    <button class="button" data-action="try-template">直接加载测试</button></div></div>` : ""}
+    ${state.draft ? '<button class="button quiet" data-action="resume-draft">返回当前草稿</button>' : ""}</section>`;
+}
+
+function blankPackage() {
+  const id = "flow-" + crypto.randomUUID().slice(0, 8);
+  const definition = {
+    expected_claim: "completed", required_capabilities: [],
+    scenario: {
+      environment_id: "records", behavior_version: "1", actor_id: "agent", scenario_id: id,
+      now: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"), task: "",
+      initial_state: {
+        values: { context: "", result: "待处理" },
+        tools: {
+          read_context: { operation: "read", field: "context", description: "读取情况说明" },
+          set_result: { operation: "set", field: "result", description: "更新处理结果" },
+        },
+      },
+      assertions: [{ kind: "equals", path: "/values/result", value: "已完成" }],
+    },
+    scoring: {
+      goals: [{ id: "result", name: "处理结果符合预期", checks: [0], weight: 1, critical: true }],
+      minimum_score: 100, minimum_runs: 1, minimum_success_rate: 1,
+    },
+  };
+  return { name: "", description: "", required_capabilities: [], test_points: [{ id, name: "正常流程", definition }] };
+}
+
+const fieldLabels = new Map(Object.entries({
+  ticket: "工单", subject: "主题", message: "内容", queue: "目标队列", resolution: "处理结论",
+  status: "状态", context: "情况说明", result: "处理结果",
+  calendars: "日历", events: "会议", title: "标题", start: "开始时间", end: "结束时间",
+  attendees: "参会人", permissions: "权限",
+}));
+const choiceLabels = new Map(Object.entries({
+  billing: "账务", technical: "技术支持", manual: "人工处理", refund_review: "退款复核",
+  technical_followup: "技术跟进", need_details: "补充信息", waiting_review: "等待复核", waiting_details: "等待详情",
+}));
+
+function fieldName(scenario, key) {
+  const tool = Object.values(scenario.initial_state.tools || {}).find(item => item.field === key);
+  if (key.startsWith("field_") && tool) return tool.description.replace(/^(读取|更新)/, "");
+  return fieldLabels.get(key) || key;
+}
+
+function sampleInputs(scenario, values, path = []) {
+  return Object.entries(values).map(([key, value]) => {
+    const keys = [...path, key];
+    const label = keys.map(item => fieldName(scenario, item)).join(" · ");
+    if (typeof value === "string") {
+      return `<label>${e(label)}<input data-sample-path="${e(JSON.stringify(keys))}" value="${e(value)}"></label>`;
+    }
+    if (value && typeof value === "object" && !Array.isArray(value)) return sampleInputs(scenario, value, keys);
+    return `<p>${e(label)} · ${e(JSON.stringify(value))}</p>`;
+  }).join("");
+}
+
+function authorRubric(definition) {
+  return definition.scoring || {
+    minimum_score: 100, minimum_runs: 1, minimum_success_rate: 1,
+    goals: definition.scenario.assertions.map((check, index) => ({
+      id: "check-" + index,
+      name: ({ equals: "达到期望结果", unchanged: "保留原有信息", count: "数量符合要求" })[check.kind] || "满足验收条件",
+      checks: [index], weight: 1, critical: false,
+    })),
+  };
+}
+
+function conditionInput(scenario, index) {
+  const check = scenario.assertions[index];
+  const key = check.path.replace(/^\/values\//, "");
+  const label = check.path.replace(/^\/values\//, "/").split("/").filter(Boolean)
+    .map(part => fieldName(scenario, part.replace(/~1/g, "/").replace(/~0/g, "~"))).join(" · ") || "全部业务数据";
+  if (check.kind === "unchanged") return `<p>${e(label)}应始终保持原值</p>`;
+  if (check.kind !== "equals" || typeof check.value !== "string") {
+    return `<p>${e(label)}${check.kind === "count" ? "的数量" : ""}应为 ${e(JSON.stringify(check.value))}</p>`;
+  }
+  const tool = Object.values(scenario.initial_state.tools || {}).find(item => item.field === key && item.choices);
+  const unchanged = `<p data-unchanged="${index}" class="hint ${scenario.initial_state.values?.[key] === check.value ? "" : "hidden"}">当前期望与初始值相同，保持原值即可满足此项条件。</p>`;
+  if (!tool) return `<label>${e(label)}应为<input data-expected="${index}" value="${e(check.value)}"></label>${unchanged}`;
+  const options = [...new Set([...tool.choices, check.value])].map(value =>
+    `<option value="${e(value)}" ${value === check.value ? "selected" : ""}>${e(choiceLabels.get(value) || value)}</option>`
+  ).join("");
+  return `<label>${e(label)}应为<select data-expected="${index}">${options}</select></label>${unchanged}`;
+}
+
+function guidedEditor(draft, point) {
+  const scenario = point.definition.scenario;
+  const records = scenario.environment_id === "records";
+  const rubric = authorRubric(point.definition);
+  const cases = draft.test_points.map((item, index) =>
+    `<button type="button" class="workflow-item ${index === state.activePoint ? "active" : ""}" data-action="select-flow" data-index="${index}">${e(item.name || "未命名样例")}</button>`
+  ).join("");
+  const fields = draft.test_points.every(item => item.definition.scenario.environment_id === "records") ?
+    `<details class="dialog-section"><summary>设置环境字段与操作</summary><p>${e(Object.values(scenario.initial_state.tools).map(tool => tool.description).join("、"))}</p>
+    <div class="form-grid"><label>新增业务字段<input id="business-field-name" maxlength="80" placeholder="例如 审批意见"></label>
+    <label>智能体可做的操作<select id="business-field-access"><option value="set">读取和更新</option><option value="read">仅读取</option></select></label></div>
+    <button type="button" class="button small" data-action="add-business-field">添加到全部样例</button></details>` : "";
+  const conditions = rubric.goals.map((goal, i) =>
+    `<div class="business-goal"><label>验收目标<input data-goal-name="${i}" required maxlength="256" value="${e(goal.name)}"></label>
+    ${goal.checks.map(index => conditionInput(scenario, index)).join("")}
+    <label class="check-label"><input type="checkbox" data-required="${i}" ${goal.critical ? "checked" : ""}>必须完成</label></div>`
+  ).join("");
+  const unused = records ? Object.keys(scenario.initial_state.values).filter(key =>
+    !scenario.assertions.some(check => check.path === "/values/" + key)
+  ) : [];
+  return `<form id="editor-form"><section class="panel">
+    <div class="panel-title"><h2>环境</h2><button type="button" class="button small" data-editor-mode="form">高级设置</button></div>
+    <label>环境名称<input id="simple-name" required maxlength="128" value="${e(draft.name)}" placeholder="例如 售后审批"></label>
+    ${fields}</section><div class="workflow-layout"><aside class="panel workflow-nav"><h2>业务样例</h2>
+    <div class="workflow-list">${cases}</div><button type="button" class="button" data-action="add-flow">＋ 添加样例</button></aside>
+    <section class="panel"><div class="panel-title"><h2>编辑样例</h2><div class="inline-actions">
+    <button type="button" class="button small" data-action="duplicate-flow">复制样例</button>
+    <button type="button" class="button small" data-action="remove-flow" ${draft.test_points.length < 2 ? "disabled" : ""}>删除样例</button></div></div>
+    <label>样例名称<input id="simple-case" required maxlength="128" value="${e(point.name)}"></label>
+    <label>交给智能体的任务<textarea id="simple-task" required rows="3" placeholder="描述智能体收到任务后应该做什么">${e(scenario.task)}</textarea></label>
+    <h3>开始时的业务情况</h3>${records ? `<div class="form-grid">${sampleInputs(scenario, scenario.initial_state.values)}</div>` : '<p>沿用模板初态，可在高级设置调整日历与事件。</p>'}
+    <h3>怎样算完成</h3>${conditions}
+    ${unused.length ? `<label>更多可验收的字段<select id="extra-condition">${unused.map(key => `<option value="${e(key)}">${e(fieldName(scenario, key))}</option>`).join("")}</select></label><button type="button" class="button small" data-action="add-condition">添加验收条件</button>` : ""}
+    </section></div><div class="panel"><div id="editor-error" class="form-error" role="alert"></div>
+    <div class="form-actions"><button type="button" class="button" data-action="preview-goals">预览评分</button>
+    <button type="submit" class="button primary">保存整套并配置测试 →</button></div></div></form>`;
+}
+
+function readGuided() {
+  const draft = structuredClone(state.draft);
+  const point = draft.test_points[state.activePoint];
+  const definition = point.definition;
+  const scenario = definition.scenario;
+  draft.name = document.querySelector("#simple-name").value.trim();
+  point.name = document.querySelector("#simple-case").value.trim();
+  scenario.task = document.querySelector("#simple-task").value.trim();
+  draft.description ||= scenario.task || draft.name;
+  for (const input of document.querySelectorAll("[data-sample-path]")) {
+    const path = JSON.parse(input.dataset.samplePath);
+    const last = path.pop();
+    const parent = path.reduce((object, key) => object[key], scenario.initial_state.values);
+    parent[last] = input.value;
+  }
+  for (const input of document.querySelectorAll("[data-expected]")) {
+    scenario.assertions[Number(input.dataset.expected)].value = input.value;
+  }
+  const rubric = authorRubric(definition);
+  for (const input of document.querySelectorAll("[data-goal-name]")) {
+    const goal = rubric.goals[Number(input.dataset.goalName)];
+    if (goal.name !== input.value.trim()) {
+      goal.name = input.value.trim();
+      definition.scoring = rubric;
+    }
+  }
+  for (const input of document.querySelectorAll("[data-required]")) {
+    const goal = rubric.goals[Number(input.dataset.required)];
+    if (goal.critical !== input.checked) {
+      goal.critical = input.checked;
+      definition.scoring = rubric;
+    }
+  }
+  return draft;
+}
+
+function addBusinessField() {
+  const draft = readGuided();
+  const name = document.querySelector("#business-field-name").value.trim();
+  if (!name) throw new Error("请先填写业务字段名称");
+  const writable = document.querySelector("#business-field-access").value === "set";
+  const key = "field_" + crypto.randomUUID().slice(0, 8);
+  for (const point of draft.test_points) {
+    const scenario = point.definition.scenario;
+    const initial = scenario.initial_state;
+    if (Object.keys(initial.values).some(field => fieldName(scenario, field) === name)) throw new Error("已有同名字段");
+    if (Object.keys(initial.tools).length + (writable ? 2 : 1) > 32) throw new Error("每个样例最多支持 32 个工具");
+    initial.values[key] = "";
+    initial.tools["read_" + key] = { operation: "read", field: key, description: "读取" + name };
+    if (writable) initial.tools["set_" + key] = { operation: "set", field: key, description: "更新" + name };
+  }
+  state.draft = draft;
+  renderEditor();
+}
+
+function addCondition() {
+  const draft = readGuided();
+  const definition = draft.test_points[state.activePoint].definition;
+  const scenario = definition.scenario;
+  const key = document.querySelector("#extra-condition").value;
+  const writable = Object.values(scenario.initial_state.tools).some(tool => tool.operation === "set" && tool.field === key);
+  const rubric = authorRubric(definition);
+  const check = { path: "/values/" + key, kind: writable ? "equals" : "unchanged" };
+  if (writable) check.value = scenario.initial_state.values[key];
+  rubric.goals.push({ id: crypto.randomUUID(), name: fieldName(scenario, key), checks: [scenario.assertions.length], weight: 1, critical: true });
+  scenario.assertions.push(check);
+  definition.scoring = rubric;
+  state.draft = draft;
+  renderEditor();
+}
+
+async function openScorePreview() {
+  const draft = readEditor();
+  const point = draft.test_points[state.activePoint];
+  const preview = await api("/v1/environments/preview", point.definition);
+  const rubric = authorRubric(point.definition);
+  const content = document.querySelector("#details-content");
+  const options = preview.cases.map((item, index) =>
+    `<option value="${index}" ${index === 1 ? "selected" : ""}>${e(index ? rubric.goals[index - 1].name : "全部目标均已达成")}</option>`
+  ).join("");
+  content.innerHTML = `<div class="dialog-head"><h2 id="details-title">评分预览</h2>
+    <button type="button" class="icon-button close-dialog" aria-label="关闭">×</button></div>
+    <p>${e(point.name)} · 假设本次执行正常、完成声明正确，其余目标均已达成。</p>
+    <label>假设未达成的目标<select id="preview-missed">${options}</select></label>
+    <div class="notice" id="preview-outcome" role="status"></div>
+    <p class="hint">整套报告还会检查每条流程的实际执行结果、样本数和达标比例。</p>`;
+  const select = content.querySelector("#preview-missed");
+  function updateOutcome() {
+    const item = preview.cases[Number(select.value)];
+    const reasons = item.blockers.map(reason => reason === "critical_goal" ? "缺少必须完成的目标" : "得分低于 " + preview.minimum_score + " 分");
+    content.querySelector("#preview-outcome").innerHTML =
+      `<strong>${item.score} / 100 · 本次${reasons.length ? "未达标" : "达标"}</strong><p>${e(reasons.join("，") || "符合本流程的目标和分数要求")}。</p>`;
+  }
+  select.addEventListener("change", updateOutcome);
+  updateOutcome();
+  document.querySelector("#details-dialog").showModal();
+}
+
+function renderEditor() {
+  main.innerHTML = heading("创建一整套业务测试环境", "先定义环境，再添加正常流程、异常分支及各流程必须完成的目标。",
+    '<button class="button" data-action="import">导入整套 JSON</button><button class="button" data-action="new">选择起点</button>') +
+    '<input type="file" id="import-file" class="hidden" accept=".json,application/json">';
+  if (!state.draft || state.choosing) {
+    main.innerHTML += startingChoices();
+    return;
+  }
+  const draft = state.draft;
+  const formAvailable = Array.isArray(draft.test_points) && draft.test_points.length &&
+    Array.isArray(draft.required_capabilities) && draft.test_points.every(point =>
+      point && typeof point === "object" && typeof point.id === "string" &&
+      point.definition && typeof point.definition === "object");
+  if (!formAvailable) state.editorMode = "json";
+  state.activePoint = Math.min(state.activePoint, (draft.test_points?.length || 1) - 1);
+  const point = draft.test_points?.[state.activePoint];
+  if (state.editorMode === "guided") {
+    main.innerHTML += guidedEditor(draft, point);
+    return;
+  }
+  const count = draft.test_points?.length || 0;
+  main.innerHTML += `<form id="editor-form"><div class="panel"><div class="editor-toolbar"><div class="tabs"><button type="button" data-editor-mode="guided" ${formAvailable ? "" : "disabled"}>业务样例</button><button type="button" data-editor-mode="form" ${formAvailable ? "" : "disabled"} class="${state.editorMode === "form" ? "active" : ""}">高级设置</button><button type="button" data-editor-mode="json" class="${state.editorMode === "json" ? "active" : ""}">整套 JSON</button></div><span class="hint">整套保存、发布和验收</span></div>
+    ${state.editorMode === "json" ? `<label>完整环境定义<textarea id="environment-json" class="code" rows="25" spellcheck="false">${e(json(draft))}</textarea></label>` :
+    `<div class="form-grid"><label>环境名称<input id="environment-name" required maxlength="128" value="${e(draft.name)}"></label><label>环境能力标签（逗号分隔）<input id="environment-tags" value="${e(draft.required_capabilities.join(", "))}"></label><label class="full">整套环境说明<textarea id="environment-description" rows="2" required>${e(draft.description)}</textarea></label></div><div class="notice">环境包含 ${count} 条流程 / 测试点。每条流程可包含多个工具操作和验收目标，同一流程中的操作共享状态；各流程独立执行，统一生成整套报告。</div>`}</div>
+    ${state.editorMode === "form" ? `<div class="workflow-layout"><aside class="panel workflow-nav"><div class="panel-title"><h2>业务流程</h2><span class="badge">${count} 条</span></div><div class="workflow-list">${draft.test_points.map((item, index) => `<button type="button" class="workflow-item ${index === state.activePoint ? "active" : ""}" data-action="select-flow" data-index="${index}"><span class="point-number">${index + 1}</span><span>${e(item.name || "未命名流程")}<small>${item.definition.scenario?.assertions?.length || 0} 项验收目标</small></span></button>`).join("")}</div><button type="button" class="button primary" data-action="add-flow">＋ 添加业务流程</button><p class="hint">按顺序覆盖正常路径、异常情况与业务边界。</p></aside><section><div class="panel"><div class="panel-title"><h2>编辑第 ${state.activePoint + 1} 条流程</h2><div class="inline-actions"><button type="button" class="button small" data-action="move-flow-up" ${state.activePoint ? "" : "disabled"}>上移</button><button type="button" class="button small" data-action="move-flow-down" ${state.activePoint < count - 1 ? "" : "disabled"}>下移</button><button type="button" class="button small" data-action="duplicate-flow">复制流程</button><button type="button" class="button small danger" data-action="remove-flow" ${count > 1 ? "" : "disabled"}>删除流程</button></div></div><div class="form-grid"><label>流程名称<input id="flow-name" required maxlength="128" value="${e(point.name)}"></label><label>流程 ID<input id="flow-id" required pattern="[a-z][a-z0-9_-]{0,63}" value="${e(point.id)}"></label></div></div>${renderPointEditor(point.definition)}</section></div>` : ""}
+    <div class="panel"><div id="editor-error" class="form-error" role="alert"></div><div class="form-actions"><button type="button" class="button" data-action="validate">校验整套环境</button><button type="button" class="button" data-action="export-draft">导出整套 JSON</button><button type="submit" class="button primary">保存整套并配置测试 →</button></div></div></form>`;
+}
+
+function renderPointEditor(draft) {
+  const scenario = draft.scenario;
+  const formAvailable = scenario?.environment_id === "records" &&
+    scenario.initial_state?.tools && scenario.initial_state?.values &&
+    Array.isArray(scenario.assertions) && Array.isArray(draft.required_capabilities) &&
+    scenario.assertions.every(assertion => assertion && typeof assertion === "object") &&
+    Object.values(scenario.initial_state.tools).every(tool => tool && typeof tool === "object") &&
+    (!draft.scoring || Array.isArray(draft.scoring.goals) &&
+      draft.scoring.goals.length === scenario.assertions.length &&
+      draft.scoring.goals.every((goal, index) => goal?.checks?.length === 1 && goal.checks[0] === index));
+  return `<div class="panel">${!formAvailable ? `<div class="panel-title"><h3>流程定义</h3><button type="button" class="button small" data-action="apply-flow-json">应用流程 JSON</button></div><label>当前流程定义<textarea id="flow-definition-json" class="code" rows="25" spellcheck="false">${e(json(draft))}</textarea></label>` :
+    `<div class="form-grid"><label>场景标识<input id="editor-name" required value="${e(scenario.scenario_id)}"></label><label>流程能力标签（逗号分隔）<input id="editor-tags" value="${e(draft.required_capabilities.join(", "))}"></label><label class="full">完整业务流程（按步骤描述）<textarea id="editor-task" rows="5" required>${e(scenario.task)}</textarea></label><label>场景时间（UTC）<input id="editor-now" required value="${e(scenario.now)}"></label><label>预期完成声明<select id="editor-claim">${["completed", "blocked", "failed"].map(value => `<option ${draft.expected_claim === value ? "selected" : ""}>${value}</option>`).join("")}</select></label><label class="full">流程初始业务数据（JSON）<textarea id="editor-values" class="code" rows="7" spellcheck="false">${e(json(scenario.initial_state.values))}</textarea></label></div>
+    <div class="panel-title" style="margin-top:26px"><h3>智能体可用工具</h3><button type="button" class="button small" data-action="add-tool">＋ 添加工具</button></div><div id="tools-list">${Object.entries(scenario.initial_state.tools).map(([name, tool]) => toolRow(name, tool)).join("")}</div>
+    <div class="panel-title" style="margin-top:26px"><h3>目标与评分</h3><button type="button" class="button small" data-action="add-goal">＋ 添加目标</button></div><div id="goals-list">${scenario.assertions.map((assertion, index) => goalRow(assertion, draft.scoring?.goals[index], index)).join("")}</div>
+    <div class="form-grid" style="margin-top:24px"><label>最低分数<input id="editor-score" type="number" min="0" max="100" step="any" required value="${draft.scoring?.minimum_score ?? 100}"></label><label>最低测试次数<input id="editor-runs" type="number" min="1" max="10000" required value="${draft.scoring?.minimum_runs ?? 1}"></label><label>最低达标比例（%）<input id="editor-rate" type="number" min="0" max="100" step="any" required value="${(draft.scoring?.minimum_success_rate ?? 1) * 100}"></label></div>`}
+    <div class="notice">本流程的工具操作共享上方业务状态。请用目标覆盖每个重要结果；关键目标失败会阻止整套环境达标。</div></div>`;
+}
+
+function readEditor() {
+  if (!document.querySelector("#editor-form")) return state.draft;
+  if (state.editorMode === "guided") return readGuided();
+  if (state.editorMode === "json") return asPackage(JSON.parse(document.querySelector("#environment-json").value));
+  const draft = structuredClone(state.draft);
+  draft.name = document.querySelector("#environment-name").value.trim();
+  draft.description = document.querySelector("#environment-description").value.trim();
+  draft.required_capabilities = document.querySelector("#environment-tags").value.split(",").map(tag => tag.trim()).filter(Boolean);
+  const point = draft.test_points[state.activePoint];
+  point.name = document.querySelector("#flow-name").value.trim();
+  point.id = document.querySelector("#flow-id").value.trim();
+  point.definition = readPointDefinition(point.definition);
+  return draft;
+}
+
+function readPointDefinition(source) {
+  if (document.querySelector("#flow-definition-json")) return JSON.parse(document.querySelector("#flow-definition-json").value);
+  const draft = structuredClone(source);
+  const scenario = draft.scenario;
+  scenario.scenario_id = document.querySelector("#editor-name").value.trim();
+  scenario.task = document.querySelector("#editor-task").value.trim();
+  scenario.now = document.querySelector("#editor-now").value.trim();
+  draft.expected_claim = document.querySelector("#editor-claim").value;
+  draft.required_capabilities = document.querySelector("#editor-tags").value.split(",").map(tag => tag.trim()).filter(Boolean);
+  scenario.initial_state.values = JSON.parse(document.querySelector("#editor-values").value);
+  const valueOf = (row, field) => row.querySelector(`[data-field="${field}"]`).value;
+  const tools = {};
+  for (const row of document.querySelectorAll("#tools-list .editor-tools")) {
+    const name = valueOf(row, "name").trim();
+    if (Object.hasOwn(tools, name)) throw new Error("工具名称不能重复");
+    const tool = { operation: valueOf(row, "operation"), field: valueOf(row, "field").trim(), description: valueOf(row, "description").trim() };
+    const choices = valueOf(row, "choices").trim();
+    if (tool.operation === "set" && choices) tool.choices = JSON.parse(choices);
+    Object.defineProperty(tools, name, { value: tool, enumerable: true });
+  }
+  scenario.initial_state.tools = tools;
+  const assertions = [];
+  const goals = [];
+  for (const [index, row] of [...document.querySelectorAll("#goals-list .goal-row")].entries()) {
+    const kind = valueOf(row, "kind");
+    const assertion = { kind, path: valueOf(row, "path").trim() };
+    if (kind !== "unchanged") assertion.value = JSON.parse(valueOf(row, "value"));
+    assertions.push(assertion);
+    goals.push({ id: row.dataset.goalId, name: valueOf(row, "name").trim(), checks: [index], weight: Number(valueOf(row, "weight")), critical: row.querySelector('[data-field="critical"]').checked });
+  }
+  scenario.assertions = assertions;
+  draft.scoring = { goals, minimum_score: Number(document.querySelector("#editor-score").value), minimum_runs: Number(document.querySelector("#editor-runs").value), minimum_success_rate: Number(document.querySelector("#editor-rate").value) / 100 };
+  return draft;
+}
+
+async function newDraft(blank = false) {
+  state.draft = blank ? blankPackage() : asPackage(await (await fetch("/console/seed.json")).json());
+  state.activePoint = 0;
+  state.editorMode = "guided";
+  state.choosing = false;
+  navigate("editor", false);
+}
+
+async function edit(ref) {
+  const preset = state.environmentSuites.some(entry => entry.environment === ref);
+  const stored = await api((preset ? "/v1/environment-suites/" : "/v1/environments/") + refPath(ref));
+  state.draft = asPackage(preset ? stored.definition : stored);
+  state.activePoint = 0;
+  state.editorMode = "guided";
+  state.choosing = false;
+  navigate("editor", false);
+}
+
+async function updateFlow(action, button) {
+  const draft = readEditor();
+  const points = draft.test_points;
+  let index = state.activePoint;
+  if (action === "select-flow") index = Number(button.dataset.index);
+  if (action === "add-flow" || action === "duplicate-flow") {
+    if (points.length >= 40) throw new Error("每套环境最多包含 40 条流程");
+    const point = structuredClone(points[index]);
+    point.id = "flow-" + crypto.randomUUID().slice(0, 8);
+    point.name = action === "duplicate-flow" ? point.name.slice(0, 120) + "副本" : "新业务流程 " + (points.length + 1);
+    point.definition.scenario.scenario_id = point.id;
+    if (action === "add-flow") point.definition.scenario.task = "";
+    index = action === "duplicate-flow" ? index + 1 : points.length;
+    points.splice(index, 0, point);
+  }
+  if (action === "remove-flow") {
+    if (points.length <= 1) throw new Error("环境至少需要一条完整业务流程");
+    points.splice(index, 1);
+    index = Math.min(index, points.length - 1);
+  }
+  if (action === "move-flow-up" || action === "move-flow-down") {
+    const target = index + (action === "move-flow-up" ? -1 : 1);
+    if (target >= 0 && target < points.length) {
+      [points[index], points[target]] = [points[target], points[index]];
+      index = target;
+    }
+  }
+  state.draft = draft;
+  state.activePoint = index;
+  renderEditor();
+}
+
+async function validateDraft(save) {
+  const error = document.querySelector("#editor-error");
+  error.textContent = "";
+  try {
+    const draft = readEditor();
+    await api("/v1/environments/validate", draft);
+    state.draft = draft;
+    if (save) {
+      const stored = await api("/v1/environments", draft);
+      await refresh();
+      await selectEnvironment(stored.environment);
+      toast("环境已保存，可开始配置测试");
+    } else toast("配置校验通过");
+  } catch (failure) {
+    error.textContent = failure instanceof SyntaxError ? "JSON 格式有误 · " + failure.message : failure.message;
+  }
+}
+
+function download(name, data) {
+  const blob = new Blob([json(data)], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function detail(ref) {
+  const suite = marketEnvironments().find(entry => entry.environment === ref && entry.test_points);
+  if (suite) {
+    const content = document.querySelector("#details-content");
+    content.innerHTML = `<div class="dialog-head"><h2 id="details-title">${e(suite.name)}</h2><button class="icon-button close-dialog" aria-label="关闭">×</button></div><span class="badge">${visibilityNames[suite.visibility] || "环境"} · ${suite.test_points.length} 条流程 / 测试点</span><p class="muted" style="margin-top:16px">${e(suite.task)}</p><div class="notice">一次加载整套业务流程。每条流程中的多步操作共享状态，各流程独立验收，结果归于同一份环境报告。</div><h3>全部流程与测试点</h3><ol class="suite-points">${suite.test_points.map(point => `<li><details><summary>${e(point.name)}<span class="hint">${point.goal_count} 项验收条件</span></summary><p>${e(point.task)}</p><div class="hint">预期声明：${e(point.expected_claim)} · 最低 ${point.minimum_runs || 1} 次 · 分数门槛 ${point.minimum_score ?? 100}</div></details></li>`).join("")}</ol><div class="dialog-section"><div class="inline-actions"><button class="button" data-action="edit" data-ref="${e(ref)}">复制并编辑整套环境</button>${suite.visibility === "private" ? `<button class="button" data-action="publish" data-ref="${e(ref)}">发布整套到公共库</button>` : ""}${suite.can_withdraw ? `<button class="button danger" data-action="withdraw" data-ref="${e(ref)}">撤下整套环境</button>` : ""}</div><p class="hint">发布会公开当前服务内的整套定义，包括各流程初始数据、工具和验收条件。</p></div><div class="dialog-actions"><button class="button primary" data-action="load" data-ref="${e(ref)}">加载全部 ${suite.test_points.length} 条流程 / 测试点 →</button></div>`;
+    document.querySelector("#details-dialog").showModal();
+    return;
+  }
+  const definition = await api("/v1/environments/" + refPath(ref));
+  const entry = state.environments.find(item => item.environment === ref);
+  const content = document.querySelector("#details-content");
+  const goals = definition.scoring?.goals;
+  content.innerHTML = `<div class="dialog-head"><h2 id="details-title">${e(displayName(entry))}</h2><button class="icon-button close-dialog" aria-label="关闭">×</button></div><span class="badge">${visibilityNames[entry.visibility]}</span><p class="muted" style="margin-top:16px">${e(definition.scenario.task)}</p>
+    <div class="dialog-section"><h3>验收要求</h3><div class="kv"><span>最低样本</span><span>${definition.scoring?.minimum_runs || 1} 次</span><span>最低分数</span><span>${definition.scoring?.minimum_score ?? 100}</span><span>目标数量</span><span>${goals?.length || definition.scenario.assertions.length} 项</span></div><div class="tools-list">${goals?.map(goal => `<span class="tag">${e(goal.name)}${goal.critical ? " · 关键项" : ""}</span>`).join("") || '<span class="muted">按状态断言逐项检查</span>'}</div></div>
+    <div class="dialog-section"><h3>模板操作</h3><p>发布后，当前服务的其他用户可读取完整模板定义，包括初始数据和验收条件。</p><div class="inline-actions" style="margin-top:13px"><button class="button" data-action="edit" data-ref="${e(ref)}">复制并编辑</button>
+    ${entry.visibility === "private" ? `<button class="button" data-action="publish" data-ref="${e(ref)}">发布到公共库</button>` : ""}
+    ${entry.can_withdraw ? `<button class="button danger" data-action="withdraw" data-ref="${e(ref)}">撤下此版本</button>` : ""}
+    <button class="button primary" data-action="load" data-ref="${e(ref)}">加载测试 →</button></div></div>`;
+  document.querySelector("#details-dialog").showModal();
+}
+
+async function handleAction(action, button) {
+  if (action === "check-model") return checkModelConnection();
+  if (action === "check-agent") return checkAgentConnection();
+  if (action === "download-connection" && state.connection) {
+    return download(connectionFileName(state.connection), state.connection.config);
+  }
+  const ref = button.dataset.ref;
+  const sid = button.dataset.id;
+  if (titles[action] && !sid && !ref) return navigate(action);
+  if (action === "connect") return document.querySelector("#connection-dialog").showModal();
+  if (action === "new") {
+    state.choosing = true;
+    return navigate("editor");
+  }
+  if (action === "resume-draft") { state.choosing = false; return renderEditor(); }
+  if (action === "blank" || action === "sample") return newDraft(action === "blank");
+  if (action === "use-template") return edit(document.querySelector("#starting-template").value);
+  if (action === "try-template") return selectEnvironment(document.querySelector("#starting-template").value);
+  if (action === "preview-goals") return openScorePreview();
+  if (action === "add-condition") return addCondition();
+  if (action === "add-business-field") return addBusinessField();
+  if (action === "refresh") { await refresh(); render(); return; }
+  if (action === "detail") return detail(ref);
+  if (action === "load" || action === "edit") {
+    document.querySelector("#details-dialog").close();
+    return action === "load" ? selectEnvironment(ref) : edit(ref);
+  }
+  if (action === "publish" || action === "withdraw") {
+    await api(`/v1/environments/${refPath(ref)}/${action}`, {});
+    document.querySelector("#details-dialog").close();
+    await refresh();
+    navigate("market");
+    toast(action === "publish" ? "模板已发布到公共环境库" : "此版本已撤下");
+  }
+  if (action === "cancel") {
+    await api(`/v1/spaces/${sid}/cancel`, {});
+    await refresh();
+    renderSpaces();
+    toast("运行已取消，证据已保存");
+  }
+  if (action === "stop-batch" && state.batch) {
+    state.batch.stop = true;
+    if (state.batch.active) await api(`/v1/spaces/${state.batch.active}/cancel`, {}).catch(() => {});
+    toast("正在结束当前运行，后续测试已停止");
+  }
+  if (action === "report") return showReport(sid);
+  if (action === "suite-report") return showSuiteReport(sid);
+  if (action === "suite-cancel") {
+    await api(`/v1/suites/${sid}/cancel`, {});
+    await refresh();
+    renderSpaces();
+    toast("整套环境测试已取消，已执行的证据已保留");
+  }
+  if (action === "reload-report" && state.report) return state.report.suite ? showSuiteReport(state.report.suite.suite_id) : showReport(state.report.sid, state.reportSpaceIds);
+  if (action === "aggregate") {
+    const ids = [...state.checked];
+    if (ids.length) return showReport(ids.at(-1), ids);
+  }
+  if (action === "more-spaces" && state.nextCursor) {
+    const next = await api("/v1/spaces?limit=100&after=" + state.nextCursor);
+    state.spaces.push(...next.spaces);
+    state.nextCursor = next.next_cursor;
+    renderSpaces();
+  }
+  if (action === "download-report" && state.report) download("trialoom-report.json", { ...state.report, summary: state.summary });
+  if (action === "import") document.querySelector("#import-file").click();
+  if (action === "validate") return validateDraft(false);
+  if (action === "export-draft") download("environment.json", readEditor());
+  if (["select-flow", "add-flow", "duplicate-flow", "remove-flow", "move-flow-up", "move-flow-down", "apply-flow-json"].includes(action)) return updateFlow(action, button);
+  if (action === "remove-row") button.closest(".goal-row, .editor-tools").remove();
+  if (action === "add-tool") document.querySelector("#tools-list").insertAdjacentHTML("beforeend", toolRow("", { operation: "read", field: "", description: "" }));
+  if (action === "add-goal") {
+    const id = "goal-" + crypto.randomUUID().slice(0, 8);
+    const values = JSON.parse(document.querySelector("#editor-values").value);
+    const key = Object.keys(values)[0];
+    if (!key) throw new Error("请先添加业务数据字段");
+    document.querySelector("#goals-list").insertAdjacentHTML("beforeend", goalRow({ kind: "equals", path: "/values/" + key, value: values[key] }, { id, name: "新目标", weight: 1 }, 0));
+  }
+}
+
+document.addEventListener("click", async event => {
+  const close = event.target.closest(".close-dialog");
+  if (close) close.closest("dialog").close();
+  const nav = event.target.closest("[data-nav]");
+  if (nav) navigate(nav.dataset.nav);
+  const button = event.target.closest("[data-action]");
+  if (button) {
+    button.disabled = true;
+    Promise.resolve(handleAction(button.dataset.action, button)).catch(error => toast(error.message)).finally(() => { button.disabled = false; });
+  }
+  const filter = event.target.closest("[data-filter]");
+  if (filter) { state.filter = filter.dataset.filter; renderMarket(); }
+  const mode = event.target.closest("[data-mode]");
+  if (mode) { snapshotWorkbench(); state.model.mode = mode.dataset.mode; renderWorkbench(); }
+  const editorMode = event.target.closest("[data-editor-mode]");
+  if (editorMode) {
+    try {
+      const draft = readEditor();
+      if (state.editorMode === "json" && editorMode.dataset.editorMode !== "json") await api("/v1/environments/validate", draft);
+      if (editorMode.dataset.editorMode === "guided" && document.querySelector("#flow-definition-json")) {
+        await api("/v1/environments/validate", draft.test_points[state.activePoint].definition);
+      }
+      state.draft = draft;
+      state.editorMode = editorMode.dataset.editorMode;
+      renderEditor();
+    }
+    catch (error) { document.querySelector("#editor-error").textContent = error.message; }
+  }
+});
+document.addEventListener("submit", event => {
+  if (event.target.id === "run-form") submitRun(event);
+  if (event.target.id === "editor-form") { event.preventDefault(); validateDraft(true); }
+});
+document.addEventListener("input", event => {
+  if (event.target.closest("#run-form")) {
+    snapshotWorkbench();
+    renderCapabilityCheck();
+    if (event.target.name === "repeat") renderSamplePlan();
+    if (state.modelCheck && state.modelCheck.signature !== modelSignature()) {
+      state.modelCheck = null;
+      const target = document.querySelector("#model-check-result");
+      if (target) target.textContent = "配置已变化，请重新检测。";
+    }
+  }
+  if (event.target.id === "market-search") { state.search = event.target.value; renderCards(); }
+  if (state.page === "editor" && state.editorMode === "guided" &&
+      (event.target.matches("[data-expected]") || event.target.matches("[data-sample-path]"))) {
+    const scenario = readGuided().test_points[state.activePoint].definition.scenario;
+    for (const hint of document.querySelectorAll("[data-unchanged]")) {
+      const check = scenario.assertions[Number(hint.dataset.unchanged)];
+      const key = check.path.replace(/^\/values\//, "");
+      hint.classList.toggle("hidden", scenario.initial_state.values?.[key] !== check.value);
+    }
+  }
+});
+document.addEventListener("change", async event => {
+  if (event.target.closest("#run-form")) {
+    snapshotWorkbench();
+    renderCapabilityCheck();
+    if (event.target.name === "agent_driver") renderAgentConnection();
+  }
+  if (event.target.dataset.spaceCheck) {
+    if (event.target.checked) state.checked.add(event.target.dataset.spaceCheck);
+    else state.checked.delete(event.target.dataset.spaceCheck);
+    renderSpaces();
+  }
+  if (event.target.id === "import-file" && event.target.files[0]) {
+    try {
+      if (event.target.files[0].size > 65536) throw new Error("模板文件不能超过 64 KiB");
+      state.draft = asPackage(JSON.parse(await event.target.files[0].text()));
+      state.activePoint = 0;
+      state.editorMode = "json";
+      state.choosing = false;
+      renderEditor();
+    } catch (error) { toast(error.message); }
+  }
+});
+document.querySelector("#connect-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = event.target.querySelector('button[type="submit"]');
+  button.disabled = true;
+  resetSession();
+  state.token = document.querySelector("#owner-token").value.trim();
+  try {
+    await refresh();
+    document.querySelector("#connection-dialog").close();
+    document.querySelector("#owner-token").value = "";
+    document.querySelector("#connect-error").textContent = "";
+    render();
+  } catch (error) {
+    state.token = "";
+    document.querySelector("#connect-error").textContent = error.message;
+    render();
+  } finally { button.disabled = false; }
+});
+document.querySelector("#connection-button").addEventListener("click", () => document.querySelector("#connection-dialog").showModal());
+function resetSession() {
+  state.session++;
+  state.connection = null;
+  state.modelCheck = null;
+  state.submitting = false;
+  if (state.batch) state.batch.stop = true;
+  state.batch = null;
+  state.token = "";
+  state.model.api_key = "";
+  state.environments = [];
+  state.environmentSuites = [];
+  state.suites = [];
+  state.spaces = [];
+  state.selected = null;
+  state.draft = null;
+  state.choosing = false;
+  state.activePoint = 0;
+  state.report = null;
+  state.summary = null;
+  state.reportSpaceIds = [];
+  state.checked.clear();
+  document.querySelector("#details-dialog").close();
+  document.querySelector("#details-content").replaceChildren();
+}
+
+document.querySelector("#disconnect").addEventListener("click", () => {
+  resetSession();
+  document.querySelector("#owner-token").value = "";
+  document.querySelector("#connection-dialog").close();
+  render();
+});
+document.querySelector("#menu").addEventListener("click", () => document.querySelector(".sidebar").classList.toggle("open"));
+document.querySelector("#service-location").textContent = location.host;
+document.querySelector("#server-origin").value = location.origin;
+window.addEventListener("hashchange", () => {
+  const page = location.hash.slice(1);
+  if (titles[page] && page !== state.page) navigate(page);
+});
+setInterval(async () => {
+  if (!state.token || state.batch) return;
+  try {
+    const [data, suites] = await Promise.all([api("/v1/spaces?limit=100"), api("/v1/suites")]);
+    state.spaces = data.spaces;
+    state.suites = suites.suites;
+    state.nextCursor = data.next_cursor;
+    document.querySelector("#active-count").textContent = activeTestCount() || "";
+    if (state.page === "spaces") renderSpaces();
+    if (state.page === "report" && state.report?.suite) {
+      const updated = state.suites.find(suite => suite.suite_id === state.report.suite.suite_id);
+      if (updated) { state.report.suite = updated; renderSuiteReport(updated); }
+    }
+  } catch { /* An explicit refresh or connection attempt displays service errors. */ }
+}, 3500);
+state.page = titles[location.hash.slice(1)] ? location.hash.slice(1) : "market";
+render();
