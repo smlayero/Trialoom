@@ -1,21 +1,34 @@
-# Trialoom · 演境
+<h1 align="center">Trialoom · 演境</h1>
 
-[English](README.md) | 简体中文
+<p align="center">
+  <a href="README.md">English</a> · <strong>简体中文</strong>
+</p>
+
+<p align="center">
+  <a href="#项目目标">项目目标</a> ·
+  <a href="#一次业务测试怎么跑">测试流程</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#文档">文档</a>
+</p>
 
 ## 项目目标
 
-Trialoom 让用户能够**自己搭建有完整业务和验收闭环的测试环境**，用它测试模型和业务智能体，在正式上线前尽可能发现、复现并修复问题，避免影响真实业务。
+> **自己搭建有完整业务和验收闭环的测试环境，在正式上线前验证模型和业务智能体。**
+>
+> 在问题影响真实业务前，尽可能发现、复现并修复它们。
 
-你可以定义业务初态、模型或智能体可以调用的工具，以及怎样才算完成。Trialoom 根据实际调用记录和结果状态验收。发现问题后，可以修复并用同一场景重新验证。
+你可以定义业务初态、可用工具和验收条件。Trialoom 根据实际操作与结果状态验收。发现问题后，用同一场景复测，确认修复是否有效，完成从搭建环境到验收的闭环。
 
 ## 一次业务测试怎么跑
 
-1. **搭建环境。** 从空白开始或复制模板，添加正常流程、异常分支和边界样例，为每条流程设置初始数据、可用工具和验收条件。
-2. **执行流程。** 通过支持工具调用的 OpenAI 兼容 API 测试模型，或通过 MCP、Python 接入自己的业务智能体。每条流程都从设定的初态开始。
-3. **查看证据。** 报告列出哪些目标通过、哪些失败，以及判定依据。例如，账单场景可以要求先成功读取工单再分流，并检查是否标记为待退款复核、原始工单是否保持完整。
-4. **修复并复测。** 调整模型、提示词或智能体后，用同一环境再跑一遍。需要复现已经记录的操作序列时，可以使用快照和回放。
+| 步骤 | 操作 |
+| --- | --- |
+| **搭建环境** | 从空白开始或复制模板，配置正常流程、异常分支和边界样例。 |
+| **执行流程** | 通过支持工具调用的 OpenAI 兼容 API 测试模型，或通过 MCP、Python 接入自己的业务智能体。 |
+| **查看证据** | 在验收报告里查看通过项、失败项和判定依据。 |
+| **修复并复测** | 调整模型、提示词或智能体后，复测同一场景。用快照和回放复现已经记录的操作。 |
 
-可以从[客服工作流示例](examples/environments/support-workflows.json)入手，具体操作见[控制台指南](docs/CONSOLE.md)。
+以账单工单为例，可以要求智能体先成功读取工单再分流，标记为待退款复核，并保持原始工单完整。[客服工作流示例](examples/environments/support-workflows.json) · [控制台指南](docs/CONSOLE.md)
 
 ## 快速开始
 
@@ -23,14 +36,15 @@ Trialoom 让用户能够**自己搭建有完整业务和验收闭环的测试环
 
 在项目根目录运行。登录令牌至少需要 24 个 ASCII 字符，且不能包含空白字符。
 
-PowerShell 7
+**PowerShell 7**
 
 ```powershell
 $env:TRIALOOM_USER_TOKEN = Read-Host '设置 Trialoom 登录令牌' -MaskInput
 docker compose up --build -d --wait
 ```
 
-Bash
+<details>
+<summary>Linux 或 WSL 下的 Bash</summary>
 
 ```bash
 read -rsp '设置 Trialoom 登录令牌: ' TRIALOOM_USER_TOKEN
@@ -39,7 +53,11 @@ export TRIALOOM_USER_TOKEN
 docker compose up --build -d --wait
 ```
 
-打开[本地控制台](http://127.0.0.1:7325)，输入同一令牌。选择客服示例或创建自己的环境，再选择要测试的模型或智能体。Docker 将环境和报告保存在命名卷中。安装、更新和停止方法见 [Docker 指南](docs/DOCKER.md)。
+</details>
+
+**打开本地控制台 [127.0.0.1:7325](http://127.0.0.1:7325)**，输入同一令牌。选择客服示例或创建自己的环境，再选择要测试的模型或智能体。
+
+Docker 将环境和报告保存在命名卷中。[Docker 安装、更新与停止](docs/DOCKER.md)
 
 ### 试跑离线 CLI
 
@@ -58,14 +76,17 @@ uv run trialoom regress
 
 | 要做什么 | 指南 |
 | --- | --- |
-| 从源码启动控制台、创建业务环境，或在自己的服务中共享模板 | [控制台与环境编辑器](docs/CONSOLE.md) |
-| 用 CLI 自建日历场景，或查看内置规则和故障场景 | [自定义场景](docs/CUSTOM_SCENARIOS.md) · [日历行为契约](docs/CALENDAR_CONTRACT.md) · [场景覆盖](docs/SCENARIO_COVERAGE.md) |
-| 测试模型 API 或接入自己的智能体 | [兼容模型 API](docs/COMPATIBLE_MODELS.md) · [远程智能体](docs/REMOTE_AGENTS.md) · [DSH 与 MCP](docs/DSH_INTEGRATION.md) · [Python 接入](docs/AGENT_INTEGRATION.md) |
-| 设置评分权重、关键目标和最低样本数，或查看运行报告 | [评分与验收](docs/SCORING.md) · [智能体报告](docs/AGENT_REPORTS.md) |
-| 恢复状态、回放操作记录，或对比回归基线 | [快照](docs/SNAPSHOTS.md) · [回放](docs/REPLAY.md) · [基线](docs/BASELINES.md) |
+| 搭建或共享业务环境 | [控制台与环境编辑器](docs/CONSOLE.md) |
+| 自定义日历场景 | [自定义场景](docs/CUSTOM_SCENARIOS.md) · [日历行为契约](docs/CALENDAR_CONTRACT.md) · [场景覆盖](docs/SCENARIO_COVERAGE.md) |
+| 接入模型和智能体 | [模型 API](docs/COMPATIBLE_MODELS.md) · [远程智能体](docs/REMOTE_AGENTS.md) · [DSH 与 MCP](docs/DSH_INTEGRATION.md) · [Python 接入](docs/AGENT_INTEGRATION.md) |
+| 评分和检查验收结果 | [评分与验收](docs/SCORING.md) · [智能体报告](docs/AGENT_REPORTS.md) |
+| 复现和对比运行 | [快照](docs/SNAPSHOTS.md) · [回放](docs/REPLAY.md) · [基线](docs/BASELINES.md) |
 | 在 Windows 上通过 WSL 运行 | [WSL 安装与运行](docs/WSL.md) |
 
 ## 开发
+
+<details>
+<summary>运行检查与构建安装包</summary>
 
 ```bash
 uv sync --locked --extra agent --extra mcp
@@ -75,6 +96,8 @@ uv run mypy
 uv build
 uv run python scripts/check_distribution.py
 ```
+
+</details>
 
 [架构说明](docs/ARCHITECTURE.md)介绍环境、运行时和持久化设计。
 
