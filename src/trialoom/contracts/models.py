@@ -138,7 +138,19 @@ class Unchanged(StrictModel):
     path: str
 
 
-Assertion = Annotated[Equals | Count | Unchanged, Field(discriminator="kind")]
+class ToolOrder(StrictModel):
+    kind: Literal["tool_order"]
+    before: str = Field(min_length=1, max_length=128)
+    after: str = Field(min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def distinct_tools(self) -> "ToolOrder":
+        if self.before == self.after:
+            raise ValueError("Tool order requires two different tools")
+        return self
+
+
+Assertion = Annotated[Equals | Count | Unchanged | ToolOrder, Field(discriminator="kind")]
 
 
 class Scenario(EventFormat):
@@ -159,7 +171,8 @@ class Scenario(EventFormat):
 
         validate_utc(self.now)
         for assertion in self.assertions:
-            pointer_parts(assertion.path)
+            if assertion.kind != "tool_order":
+                pointer_parts(assertion.path)
         triggers = [(fault.tool, fault.call, fault.phase) for fault in self.faults]
         if len(triggers) != len(set(triggers)):
             raise ValueError("duplicate fault trigger")

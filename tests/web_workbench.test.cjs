@@ -57,3 +57,52 @@ test('workbench uses the catalog capability summary and the highest per-flow sam
   context.renderWorkbench();
   assert.match(elements['#sample-plan'].textContent, /本次计划 1 轮.*仍差 10 轮/);
 });
+
+test('guided editor adds, edits and removes a scored tool order condition', () => {
+  const draft = JSON.parse(read('examples/environments/support-workflows.json'));
+  const elements = {
+    '#main': {}, '#simple-name': { value: draft.name },
+    '#simple-case': { value: draft.test_points[0].name },
+    '#simple-task': { value: draft.test_points[0].definition.scenario.task },
+  };
+  const selections = [];
+  const context = vm.createContext({
+    draft, structuredClone, crypto: { randomUUID: () => 'order-rule' },
+    document: {
+      querySelector: id => elements[id] || null,
+      querySelectorAll: selector => selector === '[data-order-index]' ? selections : [],
+    },
+  });
+  vm.runInContext(source.slice(0, source.indexOf('document.addEventListener("click"')), context);
+  vm.runInContext('state.draft = draft; renderEditor()', context);
+  assert.match(elements['#main'].innerHTML, /添加工具调用顺序/);
+  context.addToolOrder();
+  assert.match(elements['#main'].innerHTML, /data-order-index="4".*data-order-field="before"/);
+  selections.push({ dataset: { orderIndex: '4', orderField: 'after' }, value: 'close_ticket' });
+  const definition = context.readGuided().test_points[0].definition;
+  assert.deepEqual(definition.scenario.assertions[4], {
+    kind: 'tool_order', before: 'read_ticket', after: 'close_ticket',
+  });
+  assert.equal(definition.scoring.goals[4].critical, true);
+  assert.match(context.renderPointEditor(definition), /data-field="after" required value="close_ticket"/);
+  context.removeToolOrder(4);
+  assert.doesNotMatch(elements['#main'].innerHTML, /data-order-index/);
+  assert.equal(vm.runInContext('state.draft.test_points[0].definition.scoring.goals.length', context), 4);
+});
+
+test('tool order report explains a late prerequisite using the actual step numbers', () => {
+  const evidence = {
+    check: {
+      kind: 'tool_order', passed: false,
+      expected: { before: 'read_ticket', after: 'assign_queue' },
+      actual: { before_step: 2, first_after_step: 1, successful_after_step: 1 },
+    },
+    changed_steps: [],
+  };
+  const context = vm.createContext({ document: { querySelector: () => ({}) } });
+  vm.runInContext(source.slice(0, source.indexOf('document.addEventListener("click"')), context);
+  const html = context.renderGoalEvidence(evidence);
+  assert.match(html, /首次后置调用发生在前置工具成功之前/);
+  assert.match(html, /前置成功：第 2 步/);
+  assert.match(html, /首次后置调用：第 1 步/);
+});

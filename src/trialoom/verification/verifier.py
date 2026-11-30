@@ -5,7 +5,7 @@ from pydantic import JsonValue
 from trialoom.contracts import RunSnapshot, StepRecord
 from trialoom.contracts.checkpoint import validate_history
 from trialoom.contracts.json import canonical_json, resolve
-from trialoom.contracts.models import RunOrigin, StrictModel
+from trialoom.contracts.models import RunOrigin, StrictModel, ToolOrder
 
 
 class CheckResult(StrictModel):
@@ -35,6 +35,44 @@ class RunReport(StrictModel):
     errors: list[str]
 
 
+def check_tool_order(rule: ToolOrder, index: int, records: list[StepRecord]) -> CheckResult:
+    before_step = None
+    first_after_step = None
+    successful_after_step = None
+    for record in records:
+        if record.action.tool == rule.before and record.observation.code == "OK":
+            if before_step is None:
+                before_step = record.step
+        elif record.action.tool == rule.after:
+            if first_after_step is None:
+                first_after_step = record.step
+            if record.actual.code == "OK" and successful_after_step is None:
+                successful_after_step = record.step
+    if first_after_step is None:
+        message = "The dependent tool was never called."
+    elif before_step is None:
+        message = "There was no successful prerequisite response."
+    elif before_step > first_after_step:
+        message = "The prerequisite succeeded after the first dependent call."
+    elif successful_after_step is None:
+        message = "The dependent tool did not complete successfully."
+    else:
+        message = ""
+    return CheckResult(
+        index=index,
+        kind=rule.kind,
+        path="",
+        passed=not message,
+        expected={"before": rule.before, "after": rule.after},
+        actual={
+            "before_step": before_step,
+            "first_after_step": first_after_step,
+            "successful_after_step": successful_after_step,
+        },
+        message=message,
+    )
+
+
 def verify(snapshot: RunSnapshot, records: list[StepRecord]) -> RunReport:
     """Host-only, read-only verification; no hidden data enters tool observations."""
     checks: list[CheckResult] = []
@@ -56,6 +94,9 @@ def verify(snapshot: RunSnapshot, records: list[StepRecord]) -> RunReport:
     except ValueError as exc:
         errors.append(str(exc))
     for index, assertion in enumerate(snapshot.scenario.assertions):
+        if assertion.kind == "tool_order":
+            checks.append(check_tool_order(assertion, index, records))
+            continue
         expected: JsonValue = None
         actual: JsonValue = None
         try:

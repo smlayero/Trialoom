@@ -1,6 +1,7 @@
 from trialoom.api import Run
-from trialoom.contracts.models import Count, Equals, Unchanged
+from trialoom.contracts.models import Count, Equals, Fault, ToolOrder, Unchanged
 from trialoom.scenarios import builtin_actions, builtin_scenario
+from trialoom.scenarios.authoring import validate_calendar_scenario
 
 
 async def test_forbidden_modification_fails_even_if_primary_goal_passes(run):
@@ -50,3 +51,26 @@ async def test_unsupported_tool_cannot_pass_otherwise_satisfied_task(tmp_path, e
     ) as run:
         await run.call("does_not_exist")
         assert (await run.report()).status == "ERROR"
+
+
+async def test_tool_order_requires_a_successful_prerequisite_response(tmp_path, environment):
+    scenario = builtin_scenario("reschedule")
+    rule = ToolOrder(kind="tool_order", before="get_event", after="update_event")
+    scenario.assertions.append(rule)
+    assert validate_calendar_scenario(scenario).status == "VALID"
+    scenario.faults = [Fault(tool="get_event", call=1, phase="after")]
+    async with await Run.create(tmp_path / "read-response-lost.db", scenario, environment) as run:
+        first, second, third = builtin_actions("reschedule")
+        assert (await run.execute(first)).code == "UNKNOWN"
+        assert (await run.execute(second)).code == "OK"
+        assert (await run.execute(third)).code == "OK"
+        report = await run.report()
+        assert report.status == "FAIL"
+        assert all(check.passed for check in report.checks[:-1])
+        assert report.checks[-1].actual == {
+            "before_step": 3,
+            "first_after_step": 2,
+            "successful_after_step": 2,
+        }
+    rule.after = "unavailable_tool"
+    assert validate_calendar_scenario(scenario).status == "INVALID"

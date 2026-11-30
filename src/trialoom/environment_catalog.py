@@ -66,7 +66,12 @@ class Definition(StrictModel):
                 env.prepare(s.initial_state, event.action, ctx), Observation
             ):
                 raise ValueError("Invalid external event")
-        for assertion in s.assertions:
+        for index, assertion in enumerate(s.assertions):
+            if assertion.kind == "tool_order":
+                for field in ("before", "after"):
+                    if getattr(assertion, field) not in env.tool_names:
+                        raise ValueError(f"assertions/{index}/{field}: unknown record tool")
+                continue
             try:
                 value = resolve(s.initial_state, assertion.path)
             except (KeyError, IndexError) as exc:

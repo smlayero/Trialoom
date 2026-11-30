@@ -136,6 +136,11 @@ def validate_calendar_scenario(
         _check_action(event.action, f"scenario/events/{index}/action", report)
 
     for index, assertion in enumerate(scenario.assertions):
+        if assertion.kind == "tool_order":
+            for field in ("before", "after"):
+                if getattr(assertion, field) not in TOOL_MODELS:
+                    report.add(f"scenario/assertions/{index}/{field}", "Unsupported tool.")
+            continue
         location = f"scenario/assertions/{index}/path"
         try:
             value = resolve(scenario.initial_state, assertion.path)

@@ -65,7 +65,11 @@ asyncio.run(run_remote_suite(
 
 整套定义包含 name、description、required_capabilities 和 test_points。每条 test_points 包含 id、name、definition，definition 为原有的任务、初态、工具、预期声明和评分规则。[完整多流程示例](../examples/environments/support-workflows.json)
 
-记录类流程按声明的终态目标验收，并保留各步操作证据。复杂的业务动作或工具顺序约束需要相应环境引擎的规则支持。
+在记录类样例的「怎样算完成」下，点击「添加工具调用顺序」，选择前置和后置工具。例如先成功调用「读取工单」，再调用「分流工单」。新条件默认勾选「必须完成」，可在高级设置里调整权重。报告会显示首次后置调用、前置成功和后置成功的步骤号。
+
+顺序条件根据智能体的调用记录验收。前置工具必须在首次后置尝试前返回成功，后置工具至少要执行成功一次。提前调用或跳过前置步骤会使条件失败，即使之后补做也一样。顺序条件在评分时判断，操作前置条件需要在环境引擎中配置。
+
+流程 JSON 也支持顺序条件，例如 `{"kind":"tool_order","before":"read_ticket","after":"assign_queue"}`。将它加入 `scenario.assertions`；若已配置 `scoring`，为该断言索引配置对应目标。日历流程可用流程 JSON 引用日历内置工具。
 
 ## 自己的智能体与公共模板
 

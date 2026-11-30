@@ -4,6 +4,8 @@ import sys
 
 import pytest
 
+from trialoom import __version__
+
 
 def invoke(*args):
     return subprocess.run(
@@ -12,6 +14,14 @@ def invoke(*args):
         text=True,
         timeout=30,
     )
+
+
+@pytest.mark.parametrize("flag", ["--version", "-V"])
+def test_version_flag_requires_no_subcommand(flag):
+    result = invoke(flag)
+    assert result.returncode == 0
+    assert result.stdout.strip() == f"trialoom {__version__}"
+    assert not result.stderr
 
 
 def test_custom_scenario_authoring_end_to_end(tmp_path):

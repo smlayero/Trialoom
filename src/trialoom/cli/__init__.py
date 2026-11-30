@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from uuid import uuid4
 
+from trialoom import __version__
 from trialoom.api import Run
 from trialoom.contracts import Action, Scenario
 from trialoom.environments.calendar import CalendarEnvironment
@@ -227,6 +228,7 @@ async def _run(args: argparse.Namespace) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="trialoom")
+    parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("mcp", help="Expose one environment suite through MCP stdio")
     dsh = commands.add_parser("dsh-config", help="Print a DSH MCP connection patch without secrets")

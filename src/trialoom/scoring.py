@@ -46,7 +46,15 @@ class Rubric(StrictModel):
     def default(cls, scenario: Scenario) -> "Rubric":
         return cls(
             goals=[
-                Goal(id=f"check-{i}", name=f"{check.kind} {check.path or '/'}"[:256], checks=[i])
+                Goal(
+                    id=f"check-{i}",
+                    name=(
+                        f"{check.before} → {check.after}"
+                        if check.kind == "tool_order"
+                        else f"{check.kind} {check.path or '/'}"
+                    )[:256],
+                    checks=[i],
+                )
                 for i, check in enumerate(scenario.assertions)
             ]
         )
@@ -124,16 +132,17 @@ def assess_run(
                     message="No check result is available.",
                 )
             changed = []
-            for record in records:
-                try:
-                    before = canonical_json(resolve(record.state_before, check.path))
-                    if any(
-                        canonical_json(resolve(state, check.path)) != before
-                        for state in record.states()
-                    ):
+            if check.kind != "tool_order":
+                for record in records:
+                    try:
+                        before = canonical_json(resolve(record.state_before, check.path))
+                        if any(
+                            canonical_json(resolve(state, check.path)) != before
+                            for state in record.states()
+                        ):
+                            changed.append(record.step)
+                    except (KeyError, IndexError):
                         changed.append(record.step)
-                except (KeyError, IndexError):
-                    changed.append(record.step)
             evidence.append(Evidence(check=check, changed_steps=changed))
         goals.append(
             GoalResult(
@@ -267,14 +276,15 @@ def render_assessment(assessment: Assessment) -> str:
         )
     lines += [
         "",
-        "| 目标 | 检查 | 路径 | 期望 | 实际 | 变化步骤 |",
+        "| 目标 | 检查 | 内容 | 期望 | 实际 | 变化步骤 |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
     for goal in a.goals:
         for e in goal.evidence:
             c = e.check
+            target = "工具调用顺序" if c.kind == "tool_order" else c.path or "/"
             lines.append(
-                f"| {cell(goal.name)} | {c.index} | {cell(c.path)} "
+                f"| {cell(goal.name)} | {c.index} | {cell(target)} "
                 f"| {cell(canonical_json(c.expected))} "
                 f"| {cell(canonical_json(c.actual))} | {cell(e.changed_steps)} |"
             )

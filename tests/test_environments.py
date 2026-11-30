@@ -23,6 +23,89 @@ def workflow_package():
     )
 
 
+@pytest.mark.parametrize(
+    ("order", "steps", "reason"),
+    [
+        ("correct", (1, 2, 2), ""),
+        ("skipped", (None, 1, 1), "no successful prerequisite response"),
+        ("late", (2, 1, 1), "after the first dependent call"),
+        ("invalid_read", (None, 2, 2), "no successful prerequisite response"),
+        ("failed_early_write", (2, 1, 3), "after the first dependent call"),
+    ],
+)
+def test_order_goal_uses_tool_evidence_even_when_final_state_matches(
+    tmp_path, order, steps, reason
+):
+    package = workflow_package()
+    point = package["test_points"][0]
+    package["test_points"] = [point]
+    definition = point["definition"]
+    rule = {"kind": "tool_order", "before": "read_ticket", "after": "assign_queue"}
+    checks = definition["scenario"]["assertions"]
+    definition["scoring"]["goals"].append(
+        {
+            "id": "order",
+            "name": "Read before routing",
+            "checks": [len(checks)],
+            "critical": True,
+        }
+    )
+    checks.append(rule)
+
+    async def agent(task, tools):
+        if order == "failed_early_write":
+            assert (await tools.invoke("assign_queue", {"value": "unknown"}))[
+                "code"
+            ] == "INVALID_INPUT"
+        if order in {"correct", "failed_early_write", "invalid_read"}:
+            args = {"unused": True} if order == "invalid_read" else {}
+            reply = await tools.invoke("read_ticket", args)
+            assert reply["code"] == ("INVALID_INPUT" if args else "OK")
+        await tools.invoke("assign_queue", {"value": "billing"})
+        if order == "late":
+            await tools.invoke("read_ticket", {})
+        await tools.invoke("set_resolution", {"value": "refund_review"})
+        await tools.invoke("close_ticket", {"value": "waiting_review"})
+        return CompletionClaim(status="completed", explanation="Tool order fixture")
+
+    with server(tmp_path) as url:
+        if order == "correct":
+            invalid = deepcopy(package)
+            invalid["test_points"][0]["definition"]["scenario"]["assertions"][-1]["before"] = (
+                "missing"
+            )
+            result = api(url, "/v1/environments/validate", ALICE, invalid, 400)
+            assert "unknown record tool" in str(result["issues"])
+            preview = api(url, "/v1/environments/preview", ALICE, definition)
+            assert preview["cases"][-1]["blockers"] == ["critical_goal", "score"]
+        ref = api(url, "/v1/environments", ALICE, package, 201)["environment"]
+        suite = api(url, "/v1/suites", ALICE, {"environment": ref}, 201)
+        sid = suite["suite_id"]
+        asyncio.run(run_remote_suite(agent, url=url, suite_id=sid, token=suite["agent_token"]))
+        report = api(url, f"/v1/suites/{sid}/result", ALICE)
+        result = report["test_points"][0]
+        assert report["summary"]["decision"] == ("NOT_MET" if reason else "MET")
+        assert [goal["status"] for goal in result["goals"][:-1]] == ["COMPLETED"] * 4
+        assert result["goals"][-1]["status"] == ("UNMET" if reason else "COMPLETED")
+        detail = api(url, f"/v1/spaces/{result['space_id']}/result", ALICE)
+        evidence = detail["assessment"]["goals"][-1]["evidence"][0]
+        assert evidence["changed_steps"] == []
+        check = evidence["check"]
+        assert check["kind"] == "tool_order"
+        assert (
+            tuple(
+                check["actual"][key]
+                for key in (
+                    "before_step",
+                    "first_after_step",
+                    "successful_after_step",
+                )
+            )
+            == steps
+        )
+        assert reason in check["message"] if reason else check["message"] == ""
+
+
 def destinations(ticket):
     subject = ticket["subject"]
     if "扣费" in subject:

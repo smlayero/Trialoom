@@ -546,13 +546,33 @@ function renderReport() {
   const color = decision === "MET" ? "" : decision === "NOT_MET" ? "red" : "amber";
   const groups = summary?.groups || [];
   main.innerHTML += `<div class="result-banner ${color}"><div class="result-icon">${decision === "MET" ? "✓" : decision === "NOT_MET" ? "×" : "◷"}</div><div><h2>${decisionNames[decision]}</h2><p>结论依据所选 ${groups.reduce((count, group) => count + group.runs, 0)} 次已评分运行与模板中的门槛。${summary?.pending?.length ? "仍有运行中的空间。" : ""}${summary?.unscored?.length ? "部分空间缺少评分证据。" : ""}</p></div></div>
-    <div class="two-col"><div><section class="panel"><div class="panel-title"><h2>业务目标</h2><small>当前运行 · ${e(shortId(data.sid))}</small></div>${assessment ? assessment.goals.map(goal => `<details class="goal" ${goal.passed ? "" : "open"}><summary><span class="dot ${goal.passed ? "" : "red"}"></span><span class="goal-name">${e(goal.name)}</span>${goal.critical ? '<span class="badge">关键项</span>' : ""}<span class="goal-weight">${goal.weight} 权重</span><span class="badge ${goal.passed ? "green" : "red"}">${goal.passed ? "已完成" : goal.evaluated ? "未完成" : "证据不足"}</span></summary><div class="goal-body"><div class="table-wrap"><table><thead><tr><th>检查路径</th><th>期望 / 实际</th><th>变化步骤</th></tr></thead><tbody>${goal.evidence.map(item => `<tr><td class="mono">${e(item.check.path || "/")}</td><td><div class="muted">期望</div><pre>${e(json(item.check.expected))}</pre><div class="muted">实际</div><pre>${e(json(item.check.actual))}</pre>${item.check.message ? `<p class="hint">${e(item.check.message)}</p>` : ""}</td><td class="mono">${e(item.changed_steps.join(", ") || "无")}</td></tr>`).join("")}</tbody></table></div></div></details>`).join("") : '<p class="muted">此运行没有评分文件。原始验收记录仍可查看。</p>'}</section>
+    <div class="two-col"><div><section class="panel"><div class="panel-title"><h2>业务目标</h2><small>当前运行 · ${e(shortId(data.sid))}</small></div>${assessment ? assessment.goals.map(goal => `<details class="goal" ${goal.passed ? "" : "open"}><summary><span class="dot ${goal.passed ? "" : "red"}"></span><span class="goal-name">${e(goal.name)}</span>${goal.critical ? '<span class="badge">关键项</span>' : ""}<span class="goal-weight">${goal.weight} 权重</span><span class="badge ${goal.passed ? "green" : "red"}">${goal.passed ? "已完成" : goal.evaluated ? "未完成" : "证据不足"}</span></summary><div class="goal-body"><div class="table-wrap"><table><thead><tr><th>检查内容</th><th>期望 / 实际</th><th>相关步骤</th></tr></thead><tbody>${goal.evidence.map(renderGoalEvidence).join("")}</tbody></table></div></div></details>`).join("") : '<p class="muted">此运行没有评分文件。原始验收记录仍可查看。</p>'}</section>
     <section class="panel"><div class="panel-title"><h2>重复测试门槛</h2></div><div class="table-wrap"><table><thead><tr><th>场景</th><th>达标运行</th><th>最低样本</th><th>达标比例 / 要求</th><th>结论</th></tr></thead><tbody>${groups.map(group => `<tr><td>${e(group.scenario)}<div class="hint">${e(group.agent_name)}</div></td><td>${group.qualified_runs} / ${group.runs}</td><td>${group.rubric.minimum_runs}</td><td>${(group.success_rate * 100).toFixed(1)}% / ${group.rubric.minimum_success_rate * 100}%</td><td>${badge(group.decision)}</td></tr>`).join("") || '<tr><td colspan="5">尚无完整评分证据。</td></tr>'}</tbody></table></div></section></div>
     <aside><section class="panel"><div class="score-card"><div class="score-ring" style="--score:${Math.min(100, Math.max(0, assessment?.score || 0))}%"><div class="score-inner"><strong>${assessment?.score ?? "—"}</strong><small>/ 100</small></div></div><div><span class="muted">当前运行得分</span><h3 style="margin-top:6px">${assessment ? assessment.qualified ? "本次达到要求" : "本次未达标" : "尚未评分"}</h3></div></div><div class="kv"><span>测试对象</span><span>${e(result.agent_name)}</span><span>环境结果</span><span>${badge(result.environment_status)}</span><span>执行状态</span><span>${e(executionNames[result.execution_status] || result.execution_status)}</span><span>调用次数</span><span>${result.attempted_calls} 次</span><span>完成声明</span><span>${e(result.claim?.status || "未提交")}</span><span>声明符合</span><span>${result.claim_matches ? "是" : "否"}</span></div>${assessment?.blockers?.length ? `<p class="notice">未达标原因：${renderBlockers(assessment.blockers)}</p>` : ""}${result.claim?.explanation ? `<p class="hint" style="margin-top:18px">${e(result.claim.explanation)}</p>` : ""}</section><section class="panel"><h3>报告操作</h3><div class="inline-actions" style="margin-top:15px"><button class="button small" data-action="download-report">下载完整 JSON</button><button class="button small" data-action="reload-report">刷新验收</button></div><p class="hint">评分依据模板作者的规则。执行异常、关键目标和完成声明都会影响达标结论。</p></section></aside></div>`;
 }
 
+function renderGoalEvidence(item) {
+  const check = item.check;
+  if (check.kind === "tool_order") {
+    const { before, after } = check.expected;
+    const { before_step, first_after_step, successful_after_step } = check.actual;
+    const step = value => value == null ? "无" : `第 ${e(value)} 步`;
+    let reason = "后置工具未成功执行。";
+    if (first_after_step == null) reason = "未调用后置工具。";
+    else if (before_step == null) reason = "没有收到前置工具的成功回执。";
+    else if (before_step > first_after_step) reason = "首次后置调用发生在前置工具成功之前。";
+    return `<tr><td>工具调用顺序</td><td><p>期望 <code>${e(before)}</code> 成功后再调用 <code>${e(after)}</code></p>
+      ${check.passed ? "" : `<p class="hint">${reason}</p>`}</td>
+      <td>前置成功：${step(before_step)}<br>首次后置调用：${step(first_after_step)}<br>后置成功：${step(successful_after_step)}</td></tr>`;
+  }
+  return `<tr><td class="mono">${e(check.path || "/")}</td><td><div class="muted">期望</div><pre>${e(json(check.expected))}</pre><div class="muted">实际</div><pre>${e(json(check.actual))}</pre>${check.message ? `<p class="hint">${e(check.message)}</p>` : ""}</td><td class="mono">${e(item.changed_steps.join(", ") || "无")}</td></tr>`;
+}
+
 function goalRow(assertion, goal, index) {
-  return `<div class="goal-row" data-goal-id="${e(goal?.id || "goal-" + index)}"><label>目标名称<input data-field="name" required value="${e(goal?.name || "新目标")}"></label><label>检查类型<select data-field="kind">${["equals", "count", "unchanged"].map(kind => `<option ${assertion.kind === kind ? "selected" : ""}>${kind}</option>`).join("")}</select></label><label>状态路径<input data-field="path" required value="${e(assertion.path)}" placeholder="/values/queue"></label><label>期望值（JSON）<input data-field="value" value="${e(json(assertion.value ?? null))}"></label><label>权重<input data-field="weight" type="number" min="1" max="10000" required value="${goal?.weight || 1}"></label><label class="check-label"><input data-field="critical" type="checkbox" ${goal?.critical ? "checked" : ""}>关键项</label><button type="button" class="icon-button" data-action="remove-row" aria-label="删除目标">×</button></div>`;
+  const fields = assertion.kind === "tool_order" ?
+    `<input type="hidden" data-field="kind" value="tool_order"><span class="hint">工具调用顺序</span><label>先成功调用<input data-field="before" required value="${e(assertion.before)}"></label><label>再调用<input data-field="after" required value="${e(assertion.after)}"></label>` :
+    `<label>检查类型<select data-field="kind">${["equals", "count", "unchanged"].map(kind => `<option ${assertion.kind === kind ? "selected" : ""}>${kind}</option>`).join("")}</select></label><label>状态路径<input data-field="path" required value="${e(assertion.path)}" placeholder="/values/queue"></label><label>期望值（JSON）<input data-field="value" value="${e(json(assertion.value ?? null))}"></label>`;
+  return `<div class="goal-row" data-goal-id="${e(goal?.id || "goal-" + index)}"><label>目标名称<input data-field="name" required value="${e(goal?.name || "新目标")}"></label>${fields}<label>权重<input data-field="weight" type="number" min="1" max="10000" required value="${goal?.weight || 1}"></label><label class="check-label"><input data-field="critical" type="checkbox" ${goal?.critical ? "checked" : ""}>关键项</label><button type="button" class="icon-button" data-action="remove-row" aria-label="删除目标">×</button></div>`;
 }
 
 function toolRow(name, tool) {
@@ -661,7 +681,7 @@ function authorRubric(definition) {
     minimum_score: 100, minimum_runs: 1, minimum_success_rate: 1,
     goals: definition.scenario.assertions.map((check, index) => ({
       id: "check-" + index,
-      name: ({ equals: "达到期望结果", unchanged: "保留原有信息", count: "数量符合要求" })[check.kind] || "满足验收条件",
+      name: ({ equals: "达到期望结果", unchanged: "保留原有信息", count: "数量符合要求", tool_order: "按顺序调用工具" })[check.kind] || "满足验收条件",
       checks: [index], weight: 1, critical: false,
     })),
   };
@@ -669,6 +689,18 @@ function authorRubric(definition) {
 
 function conditionInput(scenario, index) {
   const check = scenario.assertions[index];
+  if (check.kind === "tool_order") {
+    const tools = scenario.environment_id === "records" ? scenario.initial_state.tools : null;
+    const control = (field, label) => {
+      if (!tools) return `<p>${label} <code>${e(check[field])}</code></p>`;
+      const options = [...new Set([...Object.keys(tools), check[field]])].map(name =>
+        `<option value="${e(name)}" ${name === check[field] ? "selected" : ""}>${e(tools[name]?.description || name)} · ${e(name)}</option>`
+      ).join("");
+      return `<label>${label}<select data-order-index="${index}" data-order-field="${field}">${options}</select></label>`;
+    };
+    return `<div class="form-grid">${control("before", "先成功调用")}${control("after", "再调用")}</div>
+      <button type="button" class="button small" data-action="remove-tool-order" data-index="${index}" ${scenario.assertions.length === 1 ? "disabled" : ""}>移除顺序条件</button>`;
+  }
   const key = check.path.replace(/^\/values\//, "");
   const label = check.path.replace(/^\/values\//, "/").split("/").filter(Boolean)
     .map(part => fieldName(scenario, part.replace(/~1/g, "/").replace(/~0/g, "~"))).join(" · ") || "全部业务数据";
@@ -717,6 +749,7 @@ function guidedEditor(draft, point) {
     <label>交给智能体的任务<textarea id="simple-task" required rows="3" placeholder="描述智能体收到任务后应该做什么">${e(scenario.task)}</textarea></label>
     <h3>开始时的业务情况</h3>${records ? `<div class="form-grid">${sampleInputs(scenario, scenario.initial_state.values)}</div>` : '<p>沿用模板初态，可在高级设置调整日历与事件。</p>'}
     <h3>怎样算完成</h3>${conditions}
+    ${records && Object.keys(scenario.initial_state.tools).length >= 2 ? '<button type="button" class="button small" data-action="add-tool-order">添加工具调用顺序</button>' : ""}
     ${unused.length ? `<label>更多可验收的字段<select id="extra-condition">${unused.map(key => `<option value="${e(key)}">${e(fieldName(scenario, key))}</option>`).join("")}</select></label><button type="button" class="button small" data-action="add-condition">添加验收条件</button>` : ""}
     </section></div><div class="panel"><div id="editor-error" class="form-error" role="alert"></div>
     <div class="form-actions"><button type="button" class="button" data-action="preview-goals">预览评分</button>
@@ -740,6 +773,9 @@ function readGuided() {
   }
   for (const input of document.querySelectorAll("[data-expected]")) {
     scenario.assertions[Number(input.dataset.expected)].value = input.value;
+  }
+  for (const input of document.querySelectorAll("[data-order-index]")) {
+    scenario.assertions[Number(input.dataset.orderIndex)][input.dataset.orderField] = input.value;
   }
   const rubric = authorRubric(definition);
   for (const input of document.querySelectorAll("[data-goal-name]")) {
@@ -790,6 +826,39 @@ function addCondition() {
   rubric.goals.push({ id: crypto.randomUUID(), name: fieldName(scenario, key), checks: [scenario.assertions.length], weight: 1, critical: true });
   scenario.assertions.push(check);
   definition.scoring = rubric;
+  state.draft = draft;
+  renderEditor();
+}
+
+function addToolOrder() {
+  const draft = readGuided();
+  const definition = draft.test_points[state.activePoint].definition;
+  const scenario = definition.scenario;
+  const [before, after] = Object.keys(scenario.initial_state.tools);
+  if (!after) throw new Error("至少需要两个不同的工具");
+  const rubric = authorRubric(definition);
+  rubric.goals.push({
+    id: crypto.randomUUID(), name: "按顺序调用工具",
+    checks: [scenario.assertions.length], weight: 1, critical: true,
+  });
+  scenario.assertions.push({ kind: "tool_order", before, after });
+  definition.scoring = rubric;
+  state.draft = draft;
+  renderEditor();
+}
+
+function removeToolOrder(index) {
+  const draft = readGuided();
+  const definition = draft.test_points[state.activePoint].definition;
+  const checks = definition.scenario.assertions;
+  if (checks.length < 2 || checks[index]?.kind !== "tool_order") return;
+  const rubric = authorRubric(definition);
+  for (const goal of rubric.goals) {
+    goal.checks = goal.checks.filter(check => check !== index).map(check => check > index ? check - 1 : check);
+  }
+  rubric.goals = rubric.goals.filter(goal => goal.checks.length);
+  definition.scoring = rubric;
+  checks.splice(index, 1);
   state.draft = draft;
   renderEditor();
 }
@@ -862,7 +931,7 @@ function renderPointEditor(draft) {
   return `<div class="panel">${!formAvailable ? `<div class="panel-title"><h3>流程定义</h3><button type="button" class="button small" data-action="apply-flow-json">应用流程 JSON</button></div><label>当前流程定义<textarea id="flow-definition-json" class="code" rows="25" spellcheck="false">${e(json(draft))}</textarea></label>` :
     `<div class="form-grid"><label>场景标识<input id="editor-name" required value="${e(scenario.scenario_id)}"></label><label>流程能力标签（逗号分隔）<input id="editor-tags" value="${e(draft.required_capabilities.join(", "))}"></label><label class="full">完整业务流程（按步骤描述）<textarea id="editor-task" rows="5" required>${e(scenario.task)}</textarea></label><label>场景时间（UTC）<input id="editor-now" required value="${e(scenario.now)}"></label><label>预期完成声明<select id="editor-claim">${["completed", "blocked", "failed"].map(value => `<option ${draft.expected_claim === value ? "selected" : ""}>${value}</option>`).join("")}</select></label><label class="full">流程初始业务数据（JSON）<textarea id="editor-values" class="code" rows="7" spellcheck="false">${e(json(scenario.initial_state.values))}</textarea></label></div>
     <div class="panel-title" style="margin-top:26px"><h3>智能体可用工具</h3><button type="button" class="button small" data-action="add-tool">＋ 添加工具</button></div><div id="tools-list">${Object.entries(scenario.initial_state.tools).map(([name, tool]) => toolRow(name, tool)).join("")}</div>
-    <div class="panel-title" style="margin-top:26px"><h3>目标与评分</h3><button type="button" class="button small" data-action="add-goal">＋ 添加目标</button></div><div id="goals-list">${scenario.assertions.map((assertion, index) => goalRow(assertion, draft.scoring?.goals[index], index)).join("")}</div>
+    <div class="panel-title" style="margin-top:26px"><h3>目标与评分</h3><div class="inline-actions"><button type="button" class="button small" data-action="add-goal">＋ 添加目标</button><button type="button" class="button small" data-action="add-order-goal">添加工具调用顺序</button></div></div><div id="goals-list">${scenario.assertions.map((assertion, index) => goalRow(assertion, draft.scoring?.goals[index], index)).join("")}</div>
     <div class="form-grid" style="margin-top:24px"><label>最低分数<input id="editor-score" type="number" min="0" max="100" step="any" required value="${draft.scoring?.minimum_score ?? 100}"></label><label>最低测试次数<input id="editor-runs" type="number" min="1" max="10000" required value="${draft.scoring?.minimum_runs ?? 1}"></label><label>最低达标比例（%）<input id="editor-rate" type="number" min="0" max="100" step="any" required value="${(draft.scoring?.minimum_success_rate ?? 1) * 100}"></label></div>`}
     <div class="notice">本流程的工具操作共享上方业务状态。请用目标覆盖每个重要结果；关键目标失败会阻止整套环境达标。</div></div>`;
 }
@@ -907,8 +976,10 @@ function readPointDefinition(source) {
   const goals = [];
   for (const [index, row] of [...document.querySelectorAll("#goals-list .goal-row")].entries()) {
     const kind = valueOf(row, "kind");
-    const assertion = { kind, path: valueOf(row, "path").trim() };
-    if (kind !== "unchanged") assertion.value = JSON.parse(valueOf(row, "value"));
+    const assertion = kind === "tool_order"
+      ? { kind, before: valueOf(row, "before").trim(), after: valueOf(row, "after").trim() }
+      : { kind, path: valueOf(row, "path").trim() };
+    if (kind === "equals" || kind === "count") assertion.value = JSON.parse(valueOf(row, "value"));
     assertions.push(assertion);
     goals.push({ id: row.dataset.goalId, name: valueOf(row, "name").trim(), checks: [index], weight: Number(valueOf(row, "weight")), critical: row.querySelector('[data-field="critical"]').checked });
   }
@@ -1036,6 +1107,8 @@ async function handleAction(action, button) {
   if (action === "try-template") return selectEnvironment(document.querySelector("#starting-template").value);
   if (action === "preview-goals") return openScorePreview();
   if (action === "add-condition") return addCondition();
+  if (action === "add-tool-order") return addToolOrder();
+  if (action === "remove-tool-order") return removeToolOrder(Number(button.dataset.index));
   if (action === "add-business-field") return addBusinessField();
   if (action === "refresh") { await refresh(); render(); return; }
   if (action === "detail") return detail(ref);
@@ -1087,6 +1160,14 @@ async function handleAction(action, button) {
   if (["select-flow", "add-flow", "duplicate-flow", "remove-flow", "move-flow-up", "move-flow-down", "apply-flow-json"].includes(action)) return updateFlow(action, button);
   if (action === "remove-row") button.closest(".goal-row, .editor-tools").remove();
   if (action === "add-tool") document.querySelector("#tools-list").insertAdjacentHTML("beforeend", toolRow("", { operation: "read", field: "", description: "" }));
+  if (action === "add-order-goal") {
+    const names = [...new Set([...document.querySelectorAll('#tools-list [data-field="name"]')]
+      .map(input => input.value.trim()).filter(Boolean))];
+    const [before, after] = names;
+    if (!after) throw new Error("至少需要两个不同的工具");
+    const goal = { id: crypto.randomUUID(), name: "按顺序调用工具", weight: 1, critical: true };
+    document.querySelector("#goals-list").insertAdjacentHTML("beforeend", goalRow({ kind: "tool_order", before, after }, goal, 0));
+  }
   if (action === "add-goal") {
     const id = "goal-" + crypto.randomUUID().slice(0, 8);
     const values = JSON.parse(document.querySelector("#editor-values").value);

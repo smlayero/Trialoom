@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "trialoom"
-version = "0.1.0.dev0"
+version = "0.1.0.dev1"
 description = "Deterministic, stateful rehearsal environments for AI agents"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -28,7 +28,7 @@ packages = ["src/trialoom"]
 
 [tool.hatch.build.targets.sdist]
 include = [
-  "/src", "/tests", "/examples", "/docs", "/research", "/scripts",
+  "/src", "/tests", "/examples", "/docs", "/scripts",
   "/README.md", "/pyproject.toml", "/uv.lock", "/.python-version",
   "/.gitignore", "/.github/workflows/ci.yml",
   "/Dockerfile", "/.dockerignore", "/compose.yaml",

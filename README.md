@@ -53,7 +53,7 @@ Generate a DSH invocation patch with `trialoom dsh-config`.
 
 ## Project status
 
-**Initial local implementation (`0.1.0.dev0`). Not published; APIs and formats are experimental.**
+**Development version. APIs and formats are experimental.** Use `uv run trialoom --version` to see the installed CLI version.
 
 The local calendar environment now runs offline, with seven tools, twelve packaged scenarios,
 SQLite persistence, controlled failures, and state-based verification. This is a documented
@@ -87,16 +87,6 @@ FAIL is a successful negative test; ERROR always fails the gate. These are model
 The version-conflict scenario uses configurable external events with checkpoint-safe progress.
 See [外部事件契约](docs/EXTERNAL_EVENTS.md).
 See [场景覆盖与回归门禁](docs/SCENARIO_COVERAGE.md).
-
-For a feedback-driven offline policy and an independent plain-test-double comparison:
-
-```powershell
-uv run python research/agent_comparison.py
-```
-
-This source-checkout experiment runs safe and deliberately faulty policies over three tasks
-on both backends. It checks the agent's structured completion claim separately from the
-environment verdict. It uses no LLM; see [实验结果与边界](docs/AGENT_COMPARISON.md).
 
 An optional PydanticAI example also runs real Ling models through the same calendar tools:
 
@@ -222,8 +212,8 @@ MATCH, DIVERGED, and ERROR, and identify partial selections. See [批量重放�
 
 ```powershell
 uv run pytest
-uv run ruff check src tests examples research scripts
-uv run ruff format --check src tests examples research scripts
+uv run ruff check src tests examples scripts
+uv run ruff format --check src tests examples scripts
 uv run mypy
 uv build
 uv run python scripts/check_distribution.py

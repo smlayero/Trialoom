@@ -73,6 +73,12 @@ class Run(RunSession):
             raise ValueError("environment identity or behavior version does not match")
         if any(fault.tool not in environment.tool_names for fault in scenario.faults):
             raise ValueError("fault references an unsupported tool")
+        for assertion in scenario.assertions:
+            if assertion.kind == "tool_order" and (
+                assertion.before not in environment.tool_names
+                or assertion.after not in environment.tool_names
+            ):
+                raise ValueError("tool order references an unsupported tool")
         for event in scenario.events:
             if (
                 event.tool not in environment.tool_names
