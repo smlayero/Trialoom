@@ -5,6 +5,7 @@ services:
       - "127.0.0.1:${TRIALOOM_PORT:-7325}:8765"
     environment:
       TRIALOOM_USER_TOKEN: "${TRIALOOM_USER_TOKEN:?Set TRIALOOM_USER_TOKEN before starting Trialoom}"
+      TRIALOOM_ADMIN_USER: "${TRIALOOM_ADMIN_USER:-}"
     volumes:
       - trialoom-data:/data
     init: true

@@ -7,6 +7,94 @@ const vm = require('node:vm');
 const read = path => readFileSync(join(__dirname, '..', path), 'utf8');
 const source = read('src/trialoom/web/dist/app.js');
 
+function accountView(replies) {
+  const elements = new Map();
+  const storage = new Map();
+  const requests = [];
+  const context = vm.createContext({
+    document: {
+      querySelector(id) {
+        if (!elements.has(id)) elements.set(id, {
+          classList: { toggle() {} },
+          showModal() { this.open = true; }, close() { this.open = false; },
+          replaceChildren() { this.innerHTML = ''; },
+        });
+        return elements.get(id);
+      },
+      querySelectorAll: () => [],
+    },
+    sessionStorage: {
+      getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
+      removeItem: key => storage.delete(key),
+    },
+    fetch: async (path, options) => {
+      requests.push({ path, ...options });
+      const reply = replies[path];
+      assert.ok(reply, `unexpected request to ${path}`);
+      return { ok: true, json: async () => reply };
+    },
+  });
+  vm.runInContext(source.slice(0, source.indexOf('document.addEventListener("click"')), context);
+  return { context, elements, requests, state: vm.runInContext('state', context) };
+}
+
+test('local workspace opens without asking for an access key and respects sign-out', async () => {
+  const local = { id: 'local-owner', name: 'local', administrator: false };
+  const { context, elements, requests } = accountView({
+    '/v1/session': { account: null, local_login: true },
+    '/v1/session/local': { account: local, local_login: true },
+    '/v1/session/logout': { account: null, local_login: true },
+    '/v1/environment-suites': { environments: [], single_points: [] },
+    '/v1/spaces?limit=100': { spaces: [] },
+    '/v1/suites': { suites: [] },
+  });
+  await context.restoreAccount();
+  assert.deepEqual(requests.slice(0, 2).map(r => [r.path, r.method]), [
+    ['/v1/session', 'GET'], ['/v1/session/local', 'POST'],
+  ]);
+  const market = requests.find(r => r.path === '/v1/environment-suites');
+  assert.equal(market.headers['X-Trialoom-Account'], local.id);
+  assert.equal(market.headers.Authorization, undefined);
+  assert.equal(elements.get('#account-state').textContent, '本机账户');
+  assert.equal(elements.get('#admin-nav').hidden, true);
+  assert.match(elements.get('#main').innerHTML, /可加载环境/);
+
+  await context.changeSession('/v1/session/logout', {});
+  await context.restoreAccount();
+  assert.equal(requests.filter(r => r.path === '/v1/session/local').length, 1);
+  assert.match(elements.get('#main').innerHTML, /使用本机账户/);
+});
+
+test('team accounts show login and reserve member controls for administrators', async () => {
+  const administrator = { id: 'admin-owner', name: 'alice', enabled: true, administrator: true };
+  const member = { id: 'member-owner', name: '<member>', enabled: false, administrator: false };
+  const { context, elements, requests, state } = accountView({
+    '/v1/session': { account: null, local_login: false },
+    '/v1/accounts': { accounts: [administrator, member] },
+  });
+  await context.restoreAccount();
+  assert.equal(requests.length, 1);
+  context.openAccount();
+  assert.match(elements.get('#account-content').innerHTML, /账号名/);
+  assert.match(elements.get('#account-content').innerHTML, /访问密钥/);
+
+  state.account = { ...member, enabled: true };
+  context.render();
+  assert.equal(elements.get('#admin-nav').hidden, true);
+  context.openAccount();
+  assert.doesNotMatch(elements.get('#account-content').innerHTML, /data-action="users"/);
+
+  state.account = administrator;
+  state.page = 'users';
+  await context.refreshMembers();
+  context.render();
+  assert.equal(elements.get('#admin-nav').hidden, false);
+  assert.match(elements.get('#main').innerHTML, /创建账户/);
+  assert.match(elements.get('#main').innerHTML, /&lt;member&gt;/);
+  assert.match(elements.get('#main').innerHTML, /已停用/);
+  assert.match(elements.get('#main').innerHTML, /重置密钥/);
+});
+
 async function openWorkbench(template, entry) {
   const elements = { '#main': {}, '#sample-plan': {}, '#capability-check': {} };
   const requests = [];
@@ -20,7 +108,7 @@ async function openWorkbench(template, entry) {
   });
   vm.runInContext(source.slice(0, source.indexOf('document.addEventListener("click"')), context);
   const state = vm.runInContext('state', context);
-  state.token = 'test';
+  state.account = { id: 'test-owner', name: 'tester' };
   if (entry) state.environments.push({ environment: 'private:example', ...entry });
   vm.runInContext('navigate = renderWorkbench', context);
   await context.selectEnvironment('private:example');
@@ -78,7 +166,7 @@ test('market searches and loads a whole environment and keeps private points bel
   });
   vm.runInContext(source.slice(0, source.indexOf('document.addEventListener("click"')), context);
   const state = vm.runInContext('state', context);
-  state.token = 'test';
+  state.account = { id: 'test-owner', name: 'tester' };
   const suite = context.packageInfo(template, 'support', { visibility: 'preset' });
   replies['/v1/environment-suites'] = {
     environments: [{ ...suite, engine: 'records' }],

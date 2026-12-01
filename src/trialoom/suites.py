@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from pydantic import Field
 
+from trialoom.accounts import fingerprint
 from trialoom.contracts.models import StrictModel
 from trialoom.environment_catalog import (
     MIN_SUITE_WORKFLOWS,
@@ -175,7 +176,7 @@ class Suites:
         return record
 
     async def create(self, owner: str, request: SuiteStart) -> dict[str, Any]:
-        from trialoom.remote import ApiError, fingerprint
+        from trialoom.remote import ApiError
 
         package = await self.package(owner, request.environment)
         package.check()
@@ -438,7 +439,11 @@ class Suites:
         sid, action = match.groups()
         if action in {"next", "check"} and method == "POST":
             record = self.records.get(sid)
-            if record is None or not secrets.compare_digest(key, record.token_hash):
+            if (
+                record is None
+                or record.owner not in self.service.accounts.owners
+                or not secrets.compare_digest(key, record.token_hash)
+            ):
                 raise ApiError(403, "Invalid or expired environment credential")
             if body != {}:
                 raise ApiError(400, "Expected an empty object")

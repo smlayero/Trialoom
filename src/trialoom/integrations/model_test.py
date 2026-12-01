@@ -43,18 +43,15 @@ def make_model_callback(model: Any, max_requests: int) -> Any:
     return callback
 
 
-async def model_test(args: argparse.Namespace) -> int:
+async def model_test(args: argparse.Namespace, host: RemoteHTTP) -> int:
     if min(args.repeat, args.max_requests) < 1 or not args.model.strip():
         raise ValueError("Provide a model and positive budgets")
     check_base_url(args.base_url)
     if args.base_url.rstrip("/").endswith("/chat/completions"):
         raise ValueError("Pass the provider base URL before /chat/completions")
-    owner_key, api_key = (
-        os.environ.get(name, "").strip() for name in ("TRIALOOM_USER_TOKEN", "TRIALOOM_API_KEY")
-    )
-    if not owner_key or not api_key:
-        raise ValueError("Set TRIALOOM_USER_TOKEN and TRIALOOM_API_KEY in the client environment")
-    host = RemoteHTTP(args.url, owner_key)
+    api_key = os.environ.get("TRIALOOM_API_KEY", "").strip()
+    if not api_key:
+        raise ValueError("Set TRIALOOM_API_KEY in the client environment")
     try:
         import_module("pydantic_ai")
         openai = import_module("openai")

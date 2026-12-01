@@ -154,13 +154,12 @@
 
 **由 AI 或用户运行 CLI**。如果已经安装 Trialoom，可以直接执行 `trialoom templates validate ./my-environment.json`。以下 Bash 示例在 WSL 的项目根目录运行。首次准备 WSL 依赖可运行 `bash scripts/wsl.sh setup`。服务地址使用你的实例实际地址，示例用 WSL 默认端口 7324。
 
+以下命令可直接连接本机模式。使用团队服务时，先在终端把管理员发放的访问密钥设置为 `TRIALOOM_USER_TOKEN`。
+
 ~~~bash
 bash scripts/wsl.sh cli templates validate ./my-environment.json
 
 export TRIALOOM_URL=http://127.0.0.1:7324
-read -rsp 'Trialoom 用户令牌: ' TRIALOOM_USER_TOKEN
-printf '\n'
-export TRIALOOM_USER_TOKEN
 
 environment_ref="$(
   bash scripts/wsl.sh cli templates --url "$TRIALOOM_URL" upload ./my-environment.json |

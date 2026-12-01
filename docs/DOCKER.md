@@ -18,7 +18,16 @@ export TRIALOOM_USER_TOKEN
 docker compose up --build -d --wait
 ```
 
-访问 [http://127.0.0.1:7325](http://127.0.0.1:7325)，点击「连接服务」，输入同一令牌。默认端口只发布到宿主机回环地址。如果端口已被占用，在启动前设置环境变量 `TRIALOOM_PORT`，然后用新端口打开网页。
+在右上角选择「登录」，使用账号名 `local` 和启动时设置的访问密钥。默认端口只发布到宿主机回环地址。如果端口已被占用，在启动前设置 `TRIALOOM_PORT`，然后用新端口打开网页。 [打开 Docker 控制台](http://127.0.0.1:7325/)
+
+在启动前设置 `TRIALOOM_ADMIN_USER=local`，即可用这个账号开启网页「用户管理」并添加团队成员。成员变更与环境、报告保存在同一命名卷中。
+
+也可在运行中的服务容器里查询账户。开启管理员后，可以用同一入口执行其他成员管理命令。 [账户 CLI 命令](CONSOLE.md#从-cli-管理账户)
+
+```text
+docker compose exec trialoom trialoom account whoami
+docker compose exec trialoom trialoom account list
+```
 
 镜像内含控制台、HTTP 测试服务和模型 API 适配器。可在工作台填写外部模型的 HTTPS 基础地址、模型名和密钥。模型请求从服务容器发出，模型地址中的 `127.0.0.1` 指向容器自身。自己的智能体在原运行环境中执行，从工作台下载连接文件后，按 [DSH / MCP 接入说明](DSH_INTEGRATION.md) 连接服务。
 

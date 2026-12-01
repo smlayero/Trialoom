@@ -20,22 +20,23 @@
     </nav>
     <div class="nav-caption">环境管理</div>
     <nav aria-label="环境管理"><button data-nav="editor"><span class="nav-icon">＋</span>创建环境</button></nav>
-    <div class="sidebar-bottom"><span class="pulse"></span><div>本地测试服务<small id="service-location"></small></div></div>
+    <nav id="admin-nav" aria-label="账户管理" hidden><button data-nav="users"><span class="nav-icon">⚙</span>用户管理</button></nav>
+    <div class="sidebar-bottom"><span class="pulse"></span><div>测试服务<small id="service-location"></small></div></div>
   </aside>
   <div class="app">
-    <header class="topbar"><div><button id="menu" class="icon-button mobile-only" aria-label="展开导航">☰</button><span class="muted">控制台</span><span class="separator">/</span><span id="breadcrumb">环境市场</span></div><div class="top-actions"><span id="connection-state" class="connection">尚未连接</span><button id="connection-button" class="button small">连接服务</button></div></header>
+    <header class="topbar"><div><button id="menu" class="icon-button mobile-only" aria-label="展开导航">☰</button><span class="muted">控制台</span><span class="separator">/</span><span id="breadcrumb">环境市场</span></div><div class="top-actions"><span id="account-state" class="connection"></span><button id="account-button" class="button small" aria-haspopup="dialog">账户</button></div></header>
     <main id="main" tabindex="-1"></main>
     <footer><span>Trialoom <span class="muted">演境</span></span><span>每次测试独立运行 · 结果由业务目标验收</span></footer>
   </div>
-  <dialog id="connection-dialog" aria-labelledby="connect-title">
-    <form id="connect-form">
-      <div class="dialog-head"><h2 id="connect-title">连接测试服务</h2><button type="button" class="icon-button close-dialog" aria-label="关闭">×</button></div>
-      <p class="muted">使用启动服务时配置的用户令牌，访问你的环境和测试记录。</p>
-      <label>当前服务<input id="server-origin" readonly></label>
-      <label>用户令牌<input id="owner-token" type="password" required autocomplete="off" placeholder="输入 Trialoom 用户令牌"></label>
-      <div id="connect-error" class="form-error" role="alert"></div>
-      <div class="dialog-actions"><button type="button" id="disconnect" class="button quiet">退出连接</button><button type="submit" class="button primary">连接并加载环境</button></div>
-    </form>
+  <dialog id="account-dialog" class="account-dialog" aria-labelledby="account-title">
+    <div class="dialog-head"><h2 id="account-title">账户</h2><button type="button" class="icon-button close-dialog" aria-label="关闭">×</button></div>
+    <div id="account-content"></div>
+  </dialog>
+  <dialog id="issued-key-dialog" class="account-dialog" aria-labelledby="issued-key-title">
+    <div class="dialog-head"><h2 id="issued-key-title">访问密钥</h2><button type="button" class="icon-button close-dialog" aria-label="关闭">×</button></div>
+    <p id="issued-key-message" class="muted"></p>
+    <label>新访问密钥<input id="issued-key" class="mono" readonly autocomplete="off" spellcheck="false"></label>
+    <div class="dialog-actions"><button type="button" class="button" data-action="copy-issued-key">复制密钥</button><button type="button" class="button primary close-dialog">完成</button></div>
   </dialog>
   <dialog id="details-dialog" aria-labelledby="details-title"><div id="details-content"></div></dialog>
   <div id="toast" role="status" aria-live="polite"></div>

@@ -8,13 +8,39 @@
 
 ```powershell
 uv sync --locked --extra agent
-$env:TRIALOOM_USER_TOKEN = Read-Host '设置用户令牌，至少 24 个无空格 ASCII 字符' -MaskInput
-uv run --extra agent trialoom serve --port 8765 --root runs/remote
+uv run --extra agent trialoom serve --local --port 8765 --root runs/remote
 ```
 
-打开 [本地控制台](http://127.0.0.1:8765)，点击“连接服务”，输入启动时配置的同一令牌。已有 `--users` 多用户配置也可使用，各用户只看到自己和公共的模板、自己的运行记录。`serve --port 0` 会打印实际地址。
+打开页面会自动进入「本机账户」的环境市场。右上角「账户」可查看当前身份或退出。CLI 直接连接通过 `--local` 启动的本机服务时，也会进入同一工作空间。`serve --port 0` 会打印实际地址，可以通过 `--url` 将 CLI 指向对应端口。 [本地控制台](http://127.0.0.1:8765/)
 
 只接入自己的 agent 时不需要 `--extra agent`。浏览器模型 API 测试需要在运行 **服务端** 的 Python 环境安装此扩展。
+
+## 团队账户与用户管理
+
+团队部署使用 `--users` 配置首批账号。指定其中一个账号为管理员后，管理员登录即可在「用户管理」中添加成员、停用或恢复账号、重置成员的访问密钥。
+
+```powershell
+uv run --extra agent trialoom serve --users path/to/users.json --admin alice --port 8765 --root runs/remote
+```
+
+成员使用账号名和访问密钥登录，可从右上角切换账号或退出。普通成员只访问自己的私有环境、测试记录及公共模板。管理员在创建和重置时可复制新密钥，CLI 可用同一把密钥作为 `TRIALOOM_USER_TOKEN`。停用和重置会使该成员的现有登录会话失效。停用还会暂停该账号的智能体凭据访问，原有环境和报告可在恢复后继续访问。
+
+启动管理员由 `--users` 文件管理。网页和 CLI 的成员变更都保存在数据目录里的 `accounts.sqlite3`，与环境和报告一起持久化。 [多用户配置](REMOTE_AGENTS.md#多用户和自定义场景)
+
+### 从 CLI 管理账户
+
+团队成员先在当前终端设置自己的 `TRIALOOM_USER_TOKEN`。`whoami` 会返回当前账号与角色。其余命令由管理员调用，`create` 和 `reset-key` 会在命令输出中提供新访问密钥。
+
+```text
+trialoom account whoami
+trialoom account list
+trialoom account create qa-user
+trialoom account disable qa-user
+trialoom account enable qa-user
+trialoom account reset-key qa-user
+```
+
+CLI 默认连接 `http://127.0.0.1:8765`。自定义端口或服务地址时，把 `--url` 放在 `account` 后面，例如 `trialoom account --url http://127.0.0.1:7324 whoami`。本机模式下 `whoami`、`templates`、`suite-connect`、`model-test` 和 `assess` 可使用自动建立的本机会话。`model-test` 仍使用自己的模型 API 密钥。
 
 ## 第一次业务验收
 
@@ -112,7 +138,7 @@ uv run --extra agent trialoom model-test --base-url https://api.example.com/v1 -
 
 ## 凭据和运行边界
 
-- 用户令牌和模型密钥只在页面内存中保存，不写入浏览器持久存储。刷新后需要重新连接。
+- 浏览器使用服务端会话，刷新会恢复有效会话。服务重启后，团队成员需要重新登录。本机模式会重新建立会话。
 - **浏览器模型 API 模式会把模型密钥发送到当前 Trialoom 服务，由该服务请求所填的模型地址。** 服务端只在本次模型任务内持有密钥，不写入模板、运行报告或数据库。CLI `model-test` 和自己的 agent 仍在客户端持有模型密钥。
 - 默认只监听 `127.0.0.1`。普通 HTTP 模型地址只允许回环地址，外部模型使用 HTTPS。
 - 每次模型运行遵守空间工具预算、服务超时和模型请求上限。取消后停止当前模型任务；已发给模型服务的请求可能已产生消耗。
@@ -125,7 +151,10 @@ uv run --extra agent trialoom model-test --base-url https://api.example.com/v1 -
 
 | 接口 | 凭据 | 行为 |
 | --- | --- | --- |
-| GET / 或 /console/ | 无 | 控制台页面；业务数据仍需用户令牌 |
+| GET / 或 /console/ | 无 | 加载控制台页面 |
+| GET /v1/session | 浏览器会话 | 查看当前账户和本机登录入口 |
+| GET /v1/accounts/me | 用户访问密钥或会话 | 查看自身账号和角色 |
+| GET 或 POST /v1/accounts | 管理员 | 查看成员或创建、停用、恢复、重置账号 |
 | POST /v1/environments/validate | 用户 | 校验定义，错误返回 issues 中的路径和原因，不保存模板 |
 | POST /v1/environments/preview | 用户 | 接收单个流程 definition，返回全部目标达成及逐项未达成时的分数和阻断原因；使用实际计分规则，不创建测试空间 |
 | POST /v1/spaces/{id}/model | 空间所属用户 | 为新的活跃空间启动一次模型任务，返回 HTTP 202 |

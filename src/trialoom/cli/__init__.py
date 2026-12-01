@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import json
 import os
+import secrets
 import sqlite3
 import subprocess
 import sys
@@ -251,6 +252,18 @@ def main() -> int:
     assess.add_argument("--url", default="http://127.0.0.1:8765")
     assess.add_argument("--space", action="append", required=True)
     assess.add_argument("--format", choices=("json", "markdown"), default="json")
+    accounts = commands.add_parser("account", help="Inspect your account and manage team members")
+    accounts.add_argument("--url", default="http://127.0.0.1:8765", help="Trialoom service URL")
+    account_ops = accounts.add_subparsers(dest="operation", required=True)
+    account_ops.add_parser("whoami", help="Show the current account")
+    account_ops.add_parser("list", help="List team members (administrator)")
+    for operation, help_text in (
+        ("create", "Create a member and return their access key"),
+        ("disable", "Disable a member and end their sessions"),
+        ("enable", "Restore a member's access"),
+        ("reset-key", "Replace a member's access key and end their sessions"),
+    ):
+        account_ops.add_parser(operation, help=help_text).add_argument("name")
     templates = commands.add_parser("templates", help="Validate, browse and share test templates")
     templates.add_argument("--url", default="http://127.0.0.1:8765")
     tpl = templates.add_subparsers(dest="operation", required=True)
@@ -280,6 +293,12 @@ def main() -> int:
     model.add_argument("--max-requests", type=int, default=8)
     server = commands.add_parser("serve", help="Serve test environments for external agents")
     server.add_argument("--users", type=Path, help="JSON object mapping user names to bearer keys")
+    server.add_argument("--local", action="store_true", help="Sign in as local on 127.0.0.1")
+    server.add_argument(
+        "--admin",
+        default=os.environ.get("TRIALOOM_ADMIN_USER") or None,
+        help="Configured account allowed to manage team users",
+    )
     server.add_argument("--root", type=Path, default=Path("runs/remote"))
     server.add_argument("--port", type=int, default=8765)
     server.add_argument("--host", default="127.0.0.1", help="IPv4 address to listen on")
@@ -364,29 +383,29 @@ def main() -> int:
         if args.command == "suite-connect":
             return _suite_connect(args)
         if args.command == "assess":
-            from trialoom.integrations.remote import RemoteHTTP
+            from trialoom.integrations.remote import owner_connection
             from trialoom.scoring import render_summary
 
-            token = os.environ.get("TRIALOOM_USER_TOKEN", "").strip()
-            if not token:
-                raise ValueError("Set TRIALOOM_USER_TOKEN")
-            summary = RemoteHTTP(args.url, token).request(
-                "v1/assessments", {"space_ids": args.space}
-            )
+            with owner_connection(args.url) as host:
+                summary = host.request("v1/assessments", {"space_ids": args.space})
             print(
                 render_summary(summary)
                 if args.format == "markdown"
                 else json.dumps(summary, ensure_ascii=True, indent=2)
             )
             return {"MET": 0, "NOT_MET": 1, "INSUFFICIENT_EVIDENCE": 3}[summary["decision"]]
+        if args.command == "account":
+            return _account(args)
         if args.command == "templates":
             return _templates(args)
         if args.command == "serve":
             return _serve(args)
         if args.command == "model-test":
             from trialoom.integrations.model_test import model_test
+            from trialoom.integrations.remote import owner_connection
 
-            return asyncio.run(model_test(args))
+            with owner_connection(args.url) as host:
+                return asyncio.run(model_test(args, host))
         if args.command == "scenario":
             return _author_scenario(args)
         return asyncio.run(_run(args))
@@ -398,16 +417,25 @@ def main() -> int:
         return 2
 
 
-def _owner_token() -> str:
-    token = os.environ.get("TRIALOOM_USER_TOKEN", "").strip()
-    if not token:
-        raise ValueError("Set TRIALOOM_USER_TOKEN in the client environment")
-    return token
+def _account(args: argparse.Namespace) -> int:
+    from trialoom.integrations.remote import owner_connection
+
+    with owner_connection(args.url) as host:
+        route = "v1/accounts"
+        if args.operation == "whoami":
+            data = host.request(f"{route}/me")
+        elif args.operation == "list":
+            data = host.request(route)
+        else:
+            action = "rotate" if args.operation == "reset-key" else args.operation
+            data = host.request(route, {"action": action, "name": args.name})
+    print(json.dumps(data, ensure_ascii=True, indent=2))
+    return 0
 
 
 def _suite_connect(args: argparse.Namespace) -> int:
     from trialoom.integrations.connections import create_suite_connection
-    from trialoom.integrations.remote import RemoteHTTP
+    from trialoom.integrations.remote import owner_connection
 
     request: dict[str, object] = {
         "environment": args.environment,
@@ -416,7 +444,8 @@ def _suite_connect(args: argparse.Namespace) -> int:
     }
     if args.capability is not None:
         request["capabilities"] = args.capability
-    connection = create_suite_connection(RemoteHTTP(args.url, _owner_token()), request, args.output)
+    with owner_connection(args.url) as host:
+        connection = create_suite_connection(host, request, args.output)
     print(json.dumps({"suite_id": connection.suite_id, "connection_file": str(args.output)}))
     return 0
 
@@ -425,39 +454,39 @@ def _templates(args: argparse.Namespace) -> int:
     from urllib.parse import quote
 
     from trialoom.environment_catalog import MIN_SUITE_WORKFLOWS, validate_environment_file
-    from trialoom.integrations.remote import RemoteHTTP
+    from trialoom.integrations.remote import owner_connection
 
     if args.operation == "validate":
         result = validate_environment_file(args.file)
         print(json.dumps(result, ensure_ascii=True, indent=2))
         return 0 if result["status"] == "VALID" else 2
 
-    host = RemoteHTTP(args.url, _owner_token())
     route = "v1/environments"
     data: dict[str, object]
-    if args.operation == "list":
-        if args.points:
-            items = [
-                item
-                for item in host.request(route)["environments"]
-                if len(item.get("test_points", [])) < MIN_SUITE_WORKFLOWS
-            ]
+    with owner_connection(args.url) as host:
+        if args.operation == "list":
+            if args.points:
+                items = [
+                    item
+                    for item in host.request(route)["environments"]
+                    if len(item.get("test_points", [])) < MIN_SUITE_WORKFLOWS
+                ]
+            else:
+                items = host.request("v1/environment-suites")["environments"]
+            if args.visibility:
+                items = [item for item in items if item["visibility"] == args.visibility]
+            data = {"test_points" if args.points else "environments": items}
+        elif args.operation == "upload":
+            data = host.request(route, json.loads(args.file.read_text(encoding="utf-8-sig")))
+            if args.public:
+                data["publication"] = host.request(f"{route}/{data['environment']}/publish", {})
         else:
-            items = host.request("v1/environment-suites")["environments"]
-        if args.visibility:
-            items = [item for item in items if item["visibility"] == args.visibility]
-        data = {"test_points" if args.points else "environments": items}
-    elif args.operation == "upload":
-        data = host.request(route, json.loads(args.file.read_text(encoding="utf-8-sig")))
-        if args.public:
-            data["publication"] = host.request(f"{route}/{data['environment']}/publish", {})
-    else:
-        path = f"{route}/{quote(args.ref, safe=':')}"
-        data = (
-            host.request(path)
-            if args.operation == "show"
-            else host.request(f"{path}/{args.operation}", {})
-        )
+            path = f"{route}/{quote(args.ref, safe=':')}"
+            data = (
+                host.request(path)
+                if args.operation == "show"
+                else host.request(f"{path}/{args.operation}", {})
+            )
     print(json.dumps(data, ensure_ascii=True, indent=2))
     return 0
 
@@ -467,10 +496,11 @@ def _serve(args: argparse.Namespace) -> int:
     from trialoom.remote import Service, Task, catalog, serve
     from trialoom.scenarios.authoring import validate_scenario_file
 
+    key = os.environ.get("TRIALOOM_USER_TOKEN", "")
     users = (
         json.loads(args.users.read_text(encoding="utf-8-sig"))
         if args.users
-        else {"local": os.environ.get("TRIALOOM_USER_TOKEN", "")}
+        else {"local": key or (secrets.token_urlsafe(32) if args.local else "")}
     )
     if not isinstance(users, dict):
         raise ValueError("--users expects a JSON object")
@@ -494,6 +524,8 @@ def _serve(args: argparse.Namespace) -> int:
         AgentBudget(max_calls=args.max_calls, timeout_seconds=args.timeout),
         args.per_user,
         args.capacity,
+        local=args.local,
+        administrator=args.admin,
     )
     try:
         asyncio.run(serve(service, args.port, host=args.host))

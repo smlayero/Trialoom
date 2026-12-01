@@ -13,6 +13,8 @@ from threading import Thread
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 ALICE = secrets.token_urlsafe(32)
 BOB = secrets.token_urlsafe(32)
@@ -132,9 +134,8 @@ def test_public_template_lifecycle(tmp_path):
         assert result["selection"]["environment"] == public
 
 
-def test_model_api_cli_loads_selected_templates(tmp_path):
-    import pytest
-
+@pytest.mark.parametrize("local", [False, True], ids=["team", "local"])
+def test_model_api_cli_loads_selected_templates(tmp_path, local):
     pytest.importorskip("pydantic_ai")
     calls = []
 
@@ -192,7 +193,21 @@ def test_model_api_cli_loads_selected_templates(tmp_path):
             self.end_headers()
             self.wfile.write(payload)
 
-    with server(tmp_path) as url, ThreadingHTTPServer(("127.0.0.1", 0), Provider) as provider:
+    options = ("--local",) if local else ()
+    users = {"local": BOB} if local else None
+    client_env = {
+        **os.environ,
+        "TRIALOOM_API_KEY": "offline-model-key",
+        "PYDANTIC_AI_NO_BANNER": "1",
+    }
+    if local:
+        client_env.pop("TRIALOOM_USER_TOKEN", None)
+    else:
+        client_env["TRIALOOM_USER_TOKEN"] = BOB
+    with (
+        server(tmp_path, *options, accounts=users) as url,
+        ThreadingHTTPServer(("127.0.0.1", 0), Provider) as provider,
+    ):
         Thread(target=provider.serve_forever, daemon=True).start()
         try:
             cli = [sys.executable, "-m", "trialoom", "templates", "--url", url]
@@ -207,7 +222,7 @@ def test_model_api_cli_loads_selected_templates(tmp_path):
                 text=True,
                 timeout=10,
                 check=True,
-                env={**os.environ, "TRIALOOM_USER_TOKEN": ALICE},
+                env=client_env if local else {**os.environ, "TRIALOOM_USER_TOKEN": ALICE},
             )
             ref = json.loads(published.stdout)["publication"]["environment"]
             listing = subprocess.run(
@@ -216,7 +231,7 @@ def test_model_api_cli_loads_selected_templates(tmp_path):
                 text=True,
                 timeout=10,
                 check=True,
-                env={**os.environ, "TRIALOOM_USER_TOKEN": BOB},
+                env=client_env,
             )
             assert [e["environment"] for e in json.loads(listing.stdout)["test_points"]] == [ref]
             cmd = [
@@ -242,12 +257,7 @@ def test_model_api_cli_loads_selected_templates(tmp_path):
                 capture_output=True,
                 text=True,
                 timeout=45,
-                env={
-                    **os.environ,
-                    "TRIALOOM_USER_TOKEN": BOB,
-                    "TRIALOOM_API_KEY": "offline-model-key",
-                    "PYDANTIC_AI_NO_BANNER": "1",
-                },
+                env=client_env,
             )
             assert done.returncode == 0, (done.stdout, done.stderr)
             suite = json.loads(done.stdout)
@@ -267,12 +277,7 @@ def test_model_api_cli_loads_selected_templates(tmp_path):
                 capture_output=True,
                 text=True,
                 timeout=30,
-                env={
-                    **os.environ,
-                    "TRIALOOM_USER_TOKEN": BOB,
-                    "TRIALOOM_API_KEY": "offline-model-key",
-                    "PYDANTIC_AI_NO_BANNER": "1",
-                },
+                env=client_env,
             )
             assert short.returncode == 3, (short.stdout, short.stderr)
             partial = json.loads(short.stdout)
@@ -371,9 +376,9 @@ def test_user_authored_environment_and_capability_matching(tmp_path):
 
 
 @contextmanager
-def server(root, *options):
+def server(root, *options, accounts=None):
     users = root / "users.json"
-    users.write_text(json.dumps({"alice": ALICE, "bob": BOB}))
+    users.write_text(json.dumps(accounts if accounts is not None else {"alice": ALICE, "bob": BOB}))
     process = subprocess.Popen(
         [
             sys.executable,

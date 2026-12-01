@@ -34,6 +34,7 @@ def main() -> None:
             "trialoom/baselines.py",
             "trialoom/scoring.py",
             "trialoom/console.py",
+            "trialoom/accounts.py",
             "trialoom/suites.py",
             "trialoom/web/dist/index.html",
             "trialoom/web/dist/styles.css",

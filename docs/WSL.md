@@ -16,10 +16,18 @@
 ./scripts/wsl.ps1 serve
 ```
 
-首次安装需要联网。serve 提示输入用户登录令牌，输入不回显；浏览器连接时输入相同令牌。
-服务保持在当前终端运行，Ctrl+C 停止。打开 http://127.0.0.1:7324。
+首次安装需要联网。默认启动是单人本机模式，打开控制台即可进入本机账户。服务保持在当前终端运行，Ctrl+C 停止。 [打开本地控制台](http://127.0.0.1:7324/)
 需要其他发行版可添加 `-Distribution <名称>`。要传递以 `--` 开头的参数，可使用
 `-Arguments @('--port', '7325')`。
+
+默认本机模式下，在另一个终端查询当前账号或列出环境，无需设置访问密钥：
+
+```powershell
+./scripts/wsl.ps1 cli -Arguments @('account', '--url', 'http://127.0.0.1:7324', 'whoami')
+./scripts/wsl.ps1 cli -Arguments @('templates', '--url', 'http://127.0.0.1:7324', 'list')
+```
+
+需要团队登录时，用 `-Arguments @('--users', 'path/to/users.json', '--admin', 'alice')` 指定启动账号和管理员。团队 CLI 命令在 WSL 终端使用时，需在那个终端设置 `TRIALOOM_USER_TOKEN`。 [账户 CLI 命令](CONSOLE.md#从-cli-管理账户)
 
 WSL 服务默认保存到 `runs/wsl/remote`，Windows 服务原有 `runs/remote` 保留。
 不要让两个服务同时写入同一个数据目录。已有模板可从原服务导出后上传到 WSL 服务；

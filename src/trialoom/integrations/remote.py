@@ -2,10 +2,20 @@
 
 import asyncio
 import json
+import os
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from typing import Any
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import (
+    HTTPCookieProcessor,
+    HTTPRedirectHandler,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
 
 from pydantic import JsonValue
 
@@ -31,22 +41,64 @@ def check_base_url(url: str) -> None:
 
 
 class RemoteHTTP:
-    def __init__(self, base: str, token: str):
+    def __init__(self, base: str, token: str | None):
         check_base_url(base)
         self.base = base.rstrip("/")
-        self.token = token
-        self.http = build_opener(_NoRedirect)
+        self.headers = {"Content-Type": "application/json"}
+        if token is None:
+            self.http = build_opener(ProxyHandler({}), _NoRedirect, HTTPCookieProcessor())
+        else:
+            self.headers["Authorization"] = f"Bearer {token}"
+            self.http = build_opener(_NoRedirect)
 
     def request(self, route: str, payload: object = None) -> dict[str, Any]:
         body = json.dumps(payload).encode() if payload is not None else None
         req = Request(
             f"{self.base}/{route}",
             data=body,
-            headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
+            headers=self.headers,
         )
         with self.http.open(req, timeout=30) as response:
             result: dict[str, Any] = json.load(response)
         return result
+
+
+@contextmanager
+def owner_connection(base: str) -> Iterator[RemoteHTTP]:
+    token = os.environ.get("TRIALOOM_USER_TOKEN", "").strip()
+    if token:
+        yield RemoteHTTP(base, token)
+        return
+
+    address = urlsplit(base)
+    credentials = "Set TRIALOOM_USER_TOKEN in the client environment"
+    if (
+        address.scheme != "http"
+        or address.hostname not in {"127.0.0.1", "localhost"}
+        or address.path not in {"", "/"}
+    ):
+        raise ValueError(credentials)
+
+    client = RemoteHTTP(base, None)
+    client.headers["Origin"] = f"http://{address.netloc}"
+    try:
+        session = client.request("v1/session/local", {})
+    except HTTPError as exc:
+        with exc:
+            if exc.code in (401, 403, 404):
+                raise ValueError(
+                    f"{credentials}, or start the loopback service with --local"
+                ) from exc
+            raise
+    account = session.get("account")
+    if not isinstance(account, dict) or not isinstance(account.get("id"), str):
+        raise ValueError("The local service did not return an account")
+    client.headers["X-Trialoom-Account"] = account["id"]
+    try:
+        yield client
+    finally:
+        with suppress(OSError, ValueError):
+            client.request("v1/session/logout", {})
 
 
 async def run_remote_agent(

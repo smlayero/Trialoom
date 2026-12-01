@@ -137,6 +137,10 @@ small {
   margin-bottom:30px;
 }
 
+#admin-nav[hidden] {
+  display:none;
+}
+
 .sidebar nav button {
   border:0;
   background:none;
@@ -231,6 +235,14 @@ small {
 
 .connection {
   color:#8b959c;
+  max-width:180px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+
+.connection:empty {
+  display:none;
 }
 
 .connection.connected {
@@ -1067,6 +1079,42 @@ dialog label {
   justify-content:flex-end;
   gap:9px;
   margin-top:25px;
+}
+
+.account-dialog {
+  width:min(480px, calc(100% - 32px));
+}
+
+.account-dialog .dialog-actions {
+  flex-wrap:wrap;
+}
+
+.account-profile {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  padding:16px;
+  background:var(--bg);
+  border:1px solid var(--line);
+  border-radius:8px;
+}
+
+.account-profile strong {
+  display:block;
+  overflow-wrap:anywhere;
+}
+
+.member-form {
+  display:grid;
+  grid-template-columns:minmax(0, 420px) auto;
+  align-items:end;
+  justify-content:start;
+  gap:10px;
+}
+
+.member-form .form-error {
+  grid-column:1 / -1;
 }
 
 .dialog-section {

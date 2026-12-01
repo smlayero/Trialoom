@@ -47,8 +47,16 @@ require_value() {
 
 case "$action" in
   serve)
-    require_value TRIALOOM_USER_TOKEN true
-    exec "$python" -m trialoom serve --port 7324 --root runs/wsl/remote "$@"
+    serve_options=()
+    if [[ -z "${TRIALOOM_USER_TOKEN:-}" && -z "${TRIALOOM_ADMIN_USER:-}" ]]; then
+      serve_options=(--local)
+      for argument in "$@"; do
+        case "$argument" in
+          --users|--users=*|--admin|--admin=*|--host|--host=*|--local) serve_options=(); break ;;
+        esac
+      done
+    fi
+    exec "$python" -m trialoom serve --port 7324 --root runs/wsl/remote "${serve_options[@]}" "$@"
     ;;
   check|dsh)
     export TRIALOOM_URL="${TRIALOOM_URL:-http://127.0.0.1:7324}"

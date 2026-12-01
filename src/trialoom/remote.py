@@ -1,20 +1,21 @@
 """Authenticated HTTP bridge to the existing calendar evaluator."""
 
 import asyncio
-import hashlib
 import json
 import re
 import secrets
 from dataclasses import dataclass, field
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from typing import Any
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 from pydantic import Field, JsonValue, ValidationError
 
+from trialoom.accounts import SESSION_LIFETIME, AccountChange, Accounts, Login, fingerprint
 from trialoom.contracts import Scenario
 from trialoom.contracts.models import StrictModel
 from trialoom.environment_catalog import (
@@ -101,10 +102,6 @@ def catalog() -> dict[str, Task]:
     return tasks
 
 
-def fingerprint(value: str) -> str:
-    return hashlib.sha256(value.encode()).hexdigest()
-
-
 @dataclass
 class Space:
     owner: str
@@ -138,23 +135,15 @@ class Service:
         budget: AgentBudget,
         per_user: int,
         capacity: int,
+        *,
+        local: bool = False,
+        administrator: str | None = None,
     ):
-        if not users or any(
-            not isinstance(user, str)
-            or not user
-            or not isinstance(key, str)
-            or not key.isascii()
-            or len(key) < 24
-            or any(c.isspace() for c in key)
-            for user, key in users.items()
-        ):
-            raise ValueError(
-                "Configure a unique bearer token of at least 24 ASCII characters per user"
-            )
-        if len(set(users.values())) != len(users) or min(per_user, capacity) < 1:
-            raise ValueError("Duplicate credentials or invalid capacity")
-        self.users = {fingerprint(key): fingerprint(user) for user, key in users.items()}
+        if min(per_user, capacity) < 1:
+            raise ValueError("Invalid capacity")
         self.root = root
+        root.mkdir(parents=True, exist_ok=True)
+        self.accounts = Accounts(root, users, local=local, administrator=administrator)
         self.tasks = tasks
         self.library = Library(root)
         required = {
@@ -354,11 +343,66 @@ class Service:
             raise ApiError(409, "Space already closed")
         return {"space_id": sid, "status": "CANCELLED"}
 
+    async def browser_session(
+        self, method: str, path: str, token: str, body: object, local: bool, expected_owner: str
+    ) -> tuple[dict[str, object], str | None]:
+        if method == "GET" and path == "/v1/session":
+            current = self.accounts.session_account(token)
+            return {
+                "account": self.accounts.info(current) if current else None,
+                "local_login": local,
+            }, None
+        if method != "POST":
+            raise ApiError(405, "Method not allowed")
+        if path == "/v1/session/login":
+            account = self.accounts.sign_in(Login.model_validate(body))
+            if account is None:
+                raise ApiError(401, "Invalid account credentials or disabled account")
+        elif path == "/v1/session/local":
+            if not local:
+                raise ApiError(403, "Local sign-in is unavailable")
+            if body != {}:
+                raise ApiError(400, "Expected an empty object")
+            account = self.accounts.entries["local"]
+        elif path == "/v1/session/logout":
+            if body != {}:
+                raise ApiError(400, "Expected an empty object")
+            current = self.accounts.session_account(token)
+            if expected_owner and current and current.owner != expected_owner:
+                raise ApiError(401, "The account session changed. Sign in again.")
+            self.accounts.end_session(token)
+            return {"account": None, "local_login": local}, ""
+        else:
+            raise ApiError(405, "Method not allowed")
+        return {
+            "account": self.accounts.info(account),
+            "local_login": local,
+        }, self.accounts.start_session(account, token)
+
     async def dispatch(
-        self, method: str, path: str, token: str, body: object
+        self, method: str, path: str, token: str, body: object, *, browser_owner: str | None = None
     ) -> tuple[int, dict[str, Any]]:
         key = fingerprint(token)
-        owner = self.users.get(key)
+        if browser_owner is None:
+            account = self.accounts.keys.get(key)
+        else:
+            account = self.accounts.session_account(token)
+            if account is None or account.owner != browser_owner:
+                raise ApiError(401, "The account session changed. Sign in again.")
+        owner = account.owner if account is not None else None
+        if (method, path) == ("GET", "/v1/accounts/me"):
+            if account is None:
+                raise ApiError(401, "A valid user access key or browser session is required")
+            return 200, {"account": self.accounts.info(account)}
+        if path == "/v1/accounts":
+            if account is None or account.name != self.accounts.administrator:
+                raise ApiError(403, "Administrator credential required")
+            if method == "GET":
+                members = sorted(self.accounts.entries.values(), key=lambda item: item.name)
+                return 200, {"accounts": [self.accounts.info(item) for item in members]}
+            if method == "POST":
+                return 200, self.accounts.change(AccountChange.model_validate(body))
+            raise ApiError(405, "Method not allowed")
         if (method, path) == ("POST", "/v1/model-check"):
             if owner is None:
                 raise ApiError(403, "User credential required")
@@ -496,7 +540,11 @@ class Service:
                 return data
 
             return 200, await asyncio.to_thread(read_result)
-        if not space or not secrets.compare_digest(key, space.token_hash):
+        if (
+            not space
+            or space.owner not in self.accounts.owners
+            or not secrets.compare_digest(key, space.token_hash)
+        ):
             raise ApiError(403, "Invalid or expired space credential")
         async with space.lock:
             if space.tools is None or space.completion.done():
@@ -642,6 +690,41 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         pass
 
+    def origin_scheme(self) -> str:
+        origin = urlsplit(self.headers.get("Origin", ""))
+        if (
+            origin.scheme not in {"http", "https"}
+            or not origin.hostname
+            or origin.netloc.lower() != self.headers.get("Host", "").lower()
+            or origin.username is not None
+            or origin.path
+            or origin.query
+            or origin.fragment
+            or self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}
+        ):
+            raise ApiError(403, "Browser requests must come from this console")
+        return origin.scheme
+
+    def local_console(self, scheme: str) -> bool:
+        port = self.server.server_port
+        hosts = {f"localhost:{port}", f"127.0.0.1:{port}"}
+        if port == 80:
+            hosts.update({"localhost", "127.0.0.1"})
+        return (
+            self.server.service.accounts.local
+            and self.client_address[0] == "127.0.0.1"
+            and self.headers.get("Host", "").lower() in hosts
+            and scheme == "http"
+        )
+
+    def session_token(self, name: str) -> str:
+        try:
+            cookie = SimpleCookie(self.headers.get("Cookie", ""))
+        except CookieError:
+            return ""
+        token = cookie[name].value if name in cookie else ""
+        return token if re.fullmatch(r"[a-zA-Z0-9_-]{43}", token) else ""
+
     def handle_api(self) -> None:
         if self.command == "GET":
             from trialoom.console import asset
@@ -665,12 +748,28 @@ class Handler(BaseHTTPRequestHandler):
                 return
         status = 500
         response: dict[str, Any] = {"error": "Internal server error"}
+        set_cookie = None
         try:
             auth = self.headers.get("Authorization", "")
-            if not auth.startswith("Bearer ") or not auth[7:]:
-                raise ApiError(401, "Bearer token required")
+            session_route = self.path in {
+                "/v1/session",
+                "/v1/session/login",
+                "/v1/session/local",
+                "/v1/session/logout",
+            }
+            authority = self.headers.get("Host", "").lower()
+            cookie_name = "trialoom_session_" + fingerprint(authority)[:16]
+            cookie = self.session_token(cookie_name)
+            browser_owner = None if auth else self.headers.get("X-Trialoom-Account", "")
+            if not session_route and not (auth or cookie or browser_owner):
+                raise ApiError(401, "Sign in or provide a bearer token")
+            if auth and (not auth.startswith("Bearer ") or not auth[7:]):
+                raise ApiError(401, "Invalid authorization header")
+            scheme = "http"
             body: object = None
             if self.command == "POST":
+                if session_route or browser_owner is not None:
+                    scheme = self.origin_scheme()
                 if self.headers.get_content_type() != "application/json":
                     raise ApiError(415, "Expected application/json")
                 length = self.headers.get("Content-Length", "")
@@ -679,11 +778,36 @@ class Handler(BaseHTTPRequestHandler):
                 if int(length) > MAX_REQUEST_BYTES:
                     raise ApiError(413, "Request body exceeds 64 KiB")
                 body = json.loads(self.rfile.read(int(length)))
-            future = asyncio.run_coroutine_threadsafe(
-                self.server.service.dispatch(self.command, self.path, auth[7:], body),
-                self.server.loop,
-            )
-            status, response = future.result()
+            if session_route:
+                operation = self.server.service.browser_session(
+                    self.command,
+                    self.path,
+                    cookie,
+                    body,
+                    self.local_console(scheme),
+                    self.headers.get("X-Trialoom-Account", ""),
+                )
+                login = asyncio.run_coroutine_threadsafe(operation, self.server.loop)
+                response, token = login.result()
+                status = 200
+                if token is not None:
+                    max_age = SESSION_LIFETIME if token else 0
+                    set_cookie = (
+                        f"{cookie_name}={token}; Path=/v1/; HttpOnly; "
+                        f"SameSite=Strict; Max-Age={max_age}"
+                    )
+                    if scheme == "https":
+                        set_cookie += "; Secure"
+            else:
+                request = self.server.service.dispatch(
+                    self.command,
+                    self.path,
+                    auth[7:] if auth else cookie,
+                    body,
+                    browser_owner=browser_owner,
+                )
+                future = asyncio.run_coroutine_threadsafe(request, self.server.loop)
+                status, response = future.result()
         except ApiError as exc:
             status, response = exc.status, {"error": str(exc), **exc.details}
         except (ValidationError, ValueError, RecursionError):
@@ -695,6 +819,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
+        if set_cookie is not None:
+            self.send_header("Set-Cookie", set_cookie)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -704,6 +830,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 async def serve(service: Service, port: int, *, host: str = "127.0.0.1") -> None:
+    if service.accounts.local and host != "127.0.0.1":
+        raise ValueError("Local mode must listen on 127.0.0.1")
     with Server((host, port), service) as server:
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()

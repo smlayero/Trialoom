@@ -55,9 +55,11 @@ docker compose up --build -d --wait
 
 </details>
 
-**Open the console at [127.0.0.1:7325](http://127.0.0.1:7325)** and enter the same token. Choose the support example or create an environment, then select a model or agent to test.
+Sign in as `local` with the access key you set above. Choose the support example or create an environment, then select a model or agent to test. [Open the Docker console](http://127.0.0.1:7325/)
 
 Docker stores environments and reports in a named volume. [Docker setup, updates, and shutdown](docs/DOCKER.md)
+
+For direct local use, run `uv run --extra agent trialoom serve --local` to enter the console with a local account automatically. [Account setup and team administration](docs/CONSOLE.md)
 
 ### Try the offline CLI
 

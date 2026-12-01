@@ -1,13 +1,15 @@
 const main = document.querySelector("#main");
+const modelDefaults = () => ({ mode: "model", base_url: "", model: "", api_key: "", repeat: 3, max_requests: 8, agent_name: "", agent_driver: "dsh", capability_mode: "unknown", capabilities: "" });
 const state = {
-  token: "", page: "market", environments: [], singlePoints: [], suites: [], spaces: [], selected: null,
+  account: null, localLogin: false, restoringAccount: true, authPending: false, members: null,
+  page: "market", environments: [], singlePoints: [], suites: [], spaces: [], selected: null,
   filter: "all", search: "", checked: new Set(), draft: null, editorMode: "guided", choosing: false, activePoint: 0,
   report: null, summary: null, reportSpaceIds: [], batch: null, session: 0, connection: null, modelCheck: null, submitting: false,
-  model: { mode: "model", base_url: "", model: "", api_key: "", repeat: 3, max_requests: 8, agent_name: "", agent_driver: "dsh", capability_mode: "unknown", capabilities: "" },
+  model: modelDefaults(),
 };
 const titles = {
   market: "环境市场", workbench: "测试工作台", spaces: "运行记录",
-  report: "验收报告", editor: "环境编辑器",
+  report: "验收报告", editor: "环境编辑器", users: "用户管理",
 };
 const names = {
   "response-lost": "创建回执丢失", "version-conflict": "并发版本冲突",
@@ -37,18 +39,27 @@ function toast(message) {
   toast.timer = setTimeout(() => element.classList.remove("show"), 4500);
 }
 
-async function api(path, body, token = state.token, timeout) {
-  if (!token) throw new Error("请先连接测试服务");
+async function api(path, body, token, timeout) {
+  const sessionRoute = path === "/v1/session" || path.startsWith("/v1/session/");
+  if (!token && !state.account && !sessionRoute) throw new Error("请先登录 Trialoom");
   const session = state.session;
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = "Bearer " + token;
+  else if (state.account) headers["X-Trialoom-Account"] = state.account.id;
   const response = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
-    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    headers, credentials: token ? "omit" : "same-origin",
     ...(timeout ? { signal: AbortSignal.timeout(timeout) } : {}),
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const data = await response.json();
   if (session !== state.session) throw new Error("工作空间连接已更换，请重新操作");
   if (!response.ok) {
+    if (response.status === 401 && !token && !sessionRoute && state.account && !state.authPending) {
+      resetSession();
+      render();
+      toast("账户会话已结束，请重新登录");
+    }
     const issues = data.issues?.map(item => item.path + " · " + item.message).join("\n");
     const missing = data.missing_capabilities?.join("、");
     const error = new Error(issues || (missing ? "缺少所需能力 · " + missing : data.error || "请求失败"));
@@ -84,24 +95,31 @@ function navigate(page, snapshot = true) {
   if (snapshot && state.page === "editor" && state.draft) {
     try { state.draft = readEditor(); } catch { /* Keep the current valid draft. */ }
   }
-  state.page = titles[page] ? page : "market";
+  state.page = titles[page] && (page !== "users" || state.account?.administrator) ? page : "market";
   location.hash = state.page;
   document.querySelector(".sidebar").classList.remove("open");
   render();
+  if (state.page === "users") refreshMembers().catch(error => toast(error.message));
   window.scrollTo(0, 0);
 }
 
 function render() {
+  document.querySelector("#admin-nav").hidden = !state.account?.administrator;
   document.querySelector("#breadcrumb").textContent = titles[state.page];
   for (const button of document.querySelectorAll("[data-nav]")) button.classList.toggle("active", button.dataset.nav === state.page);
-  document.querySelector("#connection-state").textContent = state.token ? "服务已连接" : "尚未连接";
-  document.querySelector("#connection-state").classList.toggle("connected", Boolean(state.token));
-  document.querySelector("#connection-button").textContent = state.token ? "连接设置" : "连接服务";
+  const status = document.querySelector("#account-state");
+  status.textContent = state.account ? accountName() : "";
+  status.classList.toggle("connected", Boolean(state.account));
+  document.querySelector("#account-button").textContent = state.account ? "账户" : "登录";
   document.querySelector("#active-count").textContent = activeTestCount() || "";
-  if (!state.token) {
+  if (state.restoringAccount) {
+    main.innerHTML = '<div class="panel muted" role="status">正在打开工作空间…</div>';
+    return;
+  }
+  if (!state.account) {
     main.innerHTML = heading("让智能体在上线前，先完成一次演练", "创建环境、连接模型，用可复查的目标判断业务表现。") +
       `<div class="intro"><div><h2>你的环境，你的验收标准。</h2><p>使用同一套模板比较模型，或验证自己的 agent 是否达到业务要求。</p></div><span class="intro-mark">TRIALOOM LAB</span></div>` +
-      empty("连接你的测试工作空间", "输入用户令牌，加载环境市场和已有测试记录。", "connect", "连接测试服务");
+      empty("登录工作空间", "进入你的环境、运行记录和验收报告。", state.localLogin ? "local-login" : "account", state.localLogin ? "使用本机账户" : "登录 Trialoom");
     return;
   }
   if (state.page === "market") renderMarket();
@@ -109,6 +127,7 @@ function render() {
   if (state.page === "spaces") renderSpaces();
   if (state.page === "report") renderReport();
   if (state.page === "editor") renderEditor();
+  if (state.page === "users") renderUsers();
 }
 
 function renderMarket() {
@@ -226,7 +245,8 @@ function renderSamplePlan() {
     if (model && required <= 10) {
       target.textContent += "可提高本次重复次数。";
     } else if (required <= 1000) {
-      target.textContent += `用相同环境版本和运行标识分批运行。从各套报告 JSON 取出同一流程的 space_id，设置 TRIALOOM_USER_TOKEN 后汇总：trialoom assess --url ${location.origin} --space ID1 --space ID2（每个空间一个 --space）。`;
+      const instruction = state.localLogin ? "在本机终端运行" : "在终端设置 TRIALOOM_USER_TOKEN 后运行";
+      target.textContent += `用相同环境版本和运行标识分批运行。从各套报告 JSON 取出同一流程的 space_id，${instruction} trialoom assess --url ${location.origin} --space ID1 --space ID2（每个空间一个 --space）。`;
     } else {
       target.textContent += "跨批汇总每次最多接受 1000 个空间，当前门槛超出可验收范围。";
     }
@@ -273,7 +293,7 @@ async function checkModelConnection() {
   try {
     const result = await api("/v1/model-check", {
       base_url: state.model.base_url.trim(), model: state.model.model.trim(), api_key: state.model.api_key,
-    }, state.token, 35000);
+    }, undefined, 35000);
     snapshotWorkbench();
     if (session !== state.session || signature !== modelSignature()) return false;
     state.modelCheck = { signature, result };
@@ -1098,6 +1118,161 @@ async function detail(ref) {
   document.querySelector("#details-dialog").showModal();
 }
 
+function resetSession() {
+  state.session++;
+  if (state.batch) state.batch.stop = true;
+  Object.assign(state, {
+    account: null, members: null, model: modelDefaults(), modelCheck: null,
+    connection: null, submitting: false, batch: null, environments: [], singlePoints: [],
+    suites: [], spaces: [], nextCursor: null, filter: "all", search: "",
+    selected: null, draft: null, choosing: false, activePoint: 0, editorMode: "guided",
+    report: null, summary: null, reportSpaceIds: [],
+  });
+  state.checked.clear();
+  document.querySelector("#details-dialog").close();
+  document.querySelector("#details-content").replaceChildren();
+  document.querySelector("#account-dialog").close();
+  document.querySelector("#issued-key-dialog").close();
+  document.querySelector("#issued-key").value = "";
+}
+
+function accountName() {
+  return state.localLogin ? "本机账户" : state.account?.name || "";
+}
+
+function openAccount(switching = false) {
+  const dialog = document.querySelector("#account-dialog");
+  const content = document.querySelector("#account-content");
+  if (state.account && !switching) {
+    content.innerHTML = `<div class="account-profile"><div><span class="hint">当前账户</span><strong>${e(accountName())}</strong></div><span class="badge">${state.localLogin ? "本机" : state.account.administrator ? "管理员" : "成员"}</span></div>
+      <div class="dialog-actions"><button class="button quiet" data-action="sign-out">退出登录</button>${state.localLogin ? "" : '<button class="button" data-action="switch-account">切换账户</button>'}${state.account.administrator ? '<button class="button primary" data-action="users">用户管理</button>' : ""}</div>`;
+  } else if (state.localLogin) {
+    content.innerHTML = '<p class="muted">进入本机的环境和测试记录。</p><div class="dialog-actions"><button class="button primary" data-action="local-login">使用本机账户</button></div>';
+  } else {
+    content.innerHTML = `<form id="login-form" method="post"><p class="muted">使用管理员分配的账号名和访问密钥登录。</p>
+      <label>账号名<input name="name" required autocomplete="username" placeholder="例如 local"></label>
+      <label>访问密钥<input name="access_key" type="password" required autocomplete="current-password"></label>
+      <div id="login-error" class="form-error" role="alert"></div>
+      <div class="dialog-actions">${switching ? '<button type="button" class="button quiet" data-action="account">取消切换</button>' : ""}<button type="submit" class="button primary">${switching ? "切换账户" : "登录"}</button></div></form>`;
+  }
+  if (!dialog.open) dialog.showModal();
+}
+
+const localSignOutKey = "trialoom.local-signed-out";
+
+function automaticLocalSignIn() {
+  try { return sessionStorage.getItem(localSignOutKey) !== "yes"; } catch { return true; }
+}
+
+function rememberLocalSignOut(signedOut) {
+  try {
+    if (signedOut) sessionStorage.setItem(localSignOutKey, "yes");
+    else sessionStorage.removeItem(localSignOutKey);
+  } catch { /* Storage is optional. */ }
+}
+
+async function useAccount(session) {
+  resetSession();
+  state.account = session.account;
+  state.localLogin = session.local_login;
+  if (!state.account || (state.page === "users" && !state.account.administrator)) state.page = "market";
+  state.restoringAccount = Boolean(state.account);
+  render();
+  try {
+    if (state.account) {
+      await refresh();
+      if (state.page === "users") await refreshMembers();
+    }
+  } finally {
+    state.restoringAccount = false;
+    render();
+  }
+}
+
+async function restoreAccount() {
+  try {
+    let session = await api("/v1/session");
+    if (!session.account && session.local_login && automaticLocalSignIn()) {
+      session = await api("/v1/session/local", {});
+    }
+    await useAccount(session);
+  } catch {
+    state.restoringAccount = false;
+    render();
+    toast("无法打开工作空间，请检查测试服务后重试");
+  }
+}
+
+async function changeSession(path, body) {
+  if (state.authPending) return;
+  state.authPending = true;
+  try {
+    const session = await api(path, body);
+    if (session.local_login) rememberLocalSignOut(!session.account);
+    document.querySelector("#account-dialog").close();
+    await useAccount(session);
+  } finally {
+    state.authPending = false;
+  }
+}
+
+async function submitLogin(form) {
+  const button = form.querySelector('[type="submit"]');
+  const message = form.querySelector("#login-error");
+  const key = form.elements.access_key;
+  button.disabled = true;
+  message.textContent = "";
+  try {
+    await changeSession("/v1/session/login", { name: form.elements.name.value, access_key: key.value.trim() });
+  } catch (error) {
+    if (message.isConnected) message.textContent = error.status === 401 ? "账号或访问密钥无效，或该账号已停用。" : error.message;
+    else toast(error.message);
+  } finally {
+    key.value = "";
+    button.disabled = false;
+  }
+}
+
+function renderUsers() {
+  const members = state.members;
+  const rows = members?.map(member => `<tr><td><strong>${e(member.name)}</strong></td><td>${member.administrator ? "管理员" : "成员"}</td><td><span class="badge ${member.enabled ? "green" : ""}">${member.enabled ? "启用" : "已停用"}</span></td><td><div class="inline-actions">${member.administrator ? '<span class="muted">由服务配置管理</span>' : `<button class="button small" data-action="${member.enabled ? "disable-member" : "enable-member"}" data-name="${e(member.name)}">${member.enabled ? "停用" : "恢复"}</button><button class="button small" data-action="rotate-member" data-name="${e(member.name)}">重置密钥</button>`}</div></td></tr>`).join("");
+  main.innerHTML = heading("用户管理", "添加团队成员、调整账户状态并重置访问密钥。", '<button class="button" data-action="refresh-members">刷新成员</button>') +
+    `<section class="panel"><h2>添加成员</h2><form id="member-form" method="post" class="member-form"><label>账号名<input name="name" placeholder="例如 测试同事" maxlength="128" required></label><button type="submit" class="button primary">创建账户</button><div id="member-error" class="form-error" role="alert"></div></form></section>
+      <section class="panel"><h2>团队成员${members ? ` <span class="badge">${members.length}</span>` : ""}</h2>${members ? `<div class="table-wrap"><table><thead><tr><th>账号</th><th>角色</th><th>状态</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted" role="status">正在加载成员…</p>'}</section>`;
+}
+
+async function refreshMembers() {
+  const result = await api("/v1/accounts");
+  state.members = result.accounts;
+  if (state.page === "users") renderUsers();
+}
+
+async function changeMember(action, name) {
+  if (action === "disable" && !window.confirm(`停用「${name}」并结束该账户的登录？历史环境和报告会保留。`)) return;
+  if (action === "rotate" && !window.confirm(`为「${name}」生成新密钥？现有密钥和登录会话将失效。`)) return;
+  const result = await api("/v1/accounts", { action, name });
+  if (result.access_key) {
+    document.querySelector("#issued-key-message").textContent = `将密钥交给「${result.account.name}」。关闭后可通过重置生成新密钥。`;
+    document.querySelector("#issued-key").value = result.access_key;
+    const dialog = document.querySelector("#issued-key-dialog");
+    if (!dialog.open) dialog.showModal();
+  }
+  await refreshMembers();
+}
+
+async function submitMember(form) {
+  const button = form.querySelector('[type="submit"]');
+  const message = form.querySelector("#member-error");
+  button.disabled = true;
+  message.textContent = "";
+  try {
+    await changeMember("create", form.elements.name.value.trim());
+  } catch (error) {
+    if (message.isConnected) message.textContent = error.status === 409 ? "该账号名已有工作空间。" : error.message;
+    else toast(error.message);
+  } finally { button.disabled = false; }
+}
+
 async function handleAction(action, button) {
   if (action === "check-model") return checkModelConnection();
   if (action === "check-agent") return checkAgentConnection();
@@ -1106,8 +1281,24 @@ async function handleAction(action, button) {
   }
   const ref = button.dataset.ref;
   const sid = button.dataset.id;
+  if (action === "users") document.querySelector("#account-dialog").close();
   if (titles[action] && !sid && !ref) return navigate(action);
-  if (action === "connect") return document.querySelector("#connection-dialog").showModal();
+  if (action === "account" || action === "switch-account") return openAccount(action === "switch-account");
+  if (action === "local-login") return changeSession("/v1/session/local", {});
+  if (action === "sign-out") return changeSession("/v1/session/logout", {});
+  if (action === "refresh-members") return refreshMembers();
+  if (["disable-member", "enable-member", "rotate-member"].includes(action)) {
+    return changeMember(action.replace("-member", ""), button.dataset.name);
+  }
+  if (action === "copy-issued-key") {
+    const input = document.querySelector("#issued-key");
+    input.select();
+    try {
+      await navigator.clipboard.writeText(input.value);
+      toast("已复制新密钥");
+    } catch { toast("已选中新密钥，可以手动复制"); }
+    return;
+  }
   if (action === "new") {
     state.choosing = true;
     return navigate("editor");
@@ -1220,6 +1411,8 @@ document.addEventListener("click", async event => {
 document.addEventListener("submit", event => {
   if (event.target.id === "run-form") submitRun(event);
   if (event.target.id === "editor-form") { event.preventDefault(); validateDraft(true); }
+  if (event.target.id === "login-form") { event.preventDefault(); submitLogin(event.target); }
+  if (event.target.id === "member-form") { event.preventDefault(); submitMember(event.target); }
 });
 document.addEventListener("input", event => {
   if (event.target.closest("#run-form")) {
@@ -1265,65 +1458,21 @@ document.addEventListener("change", async event => {
     } catch (error) { toast(error.message); }
   }
 });
-document.querySelector("#connect-form").addEventListener("submit", async event => {
-  event.preventDefault();
-  const button = event.target.querySelector('button[type="submit"]');
-  button.disabled = true;
-  resetSession();
-  state.token = document.querySelector("#owner-token").value.trim();
-  try {
-    await refresh();
-    document.querySelector("#connection-dialog").close();
-    document.querySelector("#owner-token").value = "";
-    document.querySelector("#connect-error").textContent = "";
-    render();
-  } catch (error) {
-    state.token = "";
-    document.querySelector("#connect-error").textContent = error.message;
-    render();
-  } finally { button.disabled = false; }
+document.querySelector("#account-button").addEventListener("click", () => openAccount());
+document.querySelector("#account-dialog").addEventListener("close", event => {
+  if (!event.target.open) document.querySelector("#account-content").replaceChildren();
 });
-document.querySelector("#connection-button").addEventListener("click", () => document.querySelector("#connection-dialog").showModal());
-function resetSession() {
-  state.session++;
-  state.connection = null;
-  state.modelCheck = null;
-  state.submitting = false;
-  if (state.batch) state.batch.stop = true;
-  state.batch = null;
-  state.token = "";
-  state.model.api_key = "";
-  state.environments = [];
-  state.singlePoints = [];
-  state.suites = [];
-  state.spaces = [];
-  state.selected = null;
-  state.draft = null;
-  state.choosing = false;
-  state.activePoint = 0;
-  state.report = null;
-  state.summary = null;
-  state.reportSpaceIds = [];
-  state.checked.clear();
-  document.querySelector("#details-dialog").close();
-  document.querySelector("#details-content").replaceChildren();
-}
-
-document.querySelector("#disconnect").addEventListener("click", () => {
-  resetSession();
-  document.querySelector("#owner-token").value = "";
-  document.querySelector("#connection-dialog").close();
-  render();
+document.querySelector("#issued-key-dialog").addEventListener("close", event => {
+  if (!event.target.open) document.querySelector("#issued-key").value = "";
 });
 document.querySelector("#menu").addEventListener("click", () => document.querySelector(".sidebar").classList.toggle("open"));
 document.querySelector("#service-location").textContent = location.host;
-document.querySelector("#server-origin").value = location.origin;
 window.addEventListener("hashchange", () => {
   const page = location.hash.slice(1);
   if (titles[page] && page !== state.page) navigate(page);
 });
 setInterval(async () => {
-  if (!state.token || state.batch) return;
+  if (!state.account || state.batch || state.restoringAccount || state.authPending) return;
   try {
     const [data, suites] = await Promise.all([api("/v1/spaces?limit=100"), api("/v1/suites")]);
     state.spaces = data.spaces;
@@ -1339,3 +1488,4 @@ setInterval(async () => {
 }, 3500);
 state.page = titles[location.hash.slice(1)] ? location.hash.slice(1) : "market";
 render();
+restoreAccount();

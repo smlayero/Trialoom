@@ -55,9 +55,11 @@ docker compose up --build -d --wait
 
 </details>
 
-**打开本地控制台 [127.0.0.1:7325](http://127.0.0.1:7325)**，输入同一令牌。选择客服示例或创建自己的环境，再选择要测试的模型或智能体。
+用账号名 `local` 和启动时设置的访问密钥登录。选择客服示例或创建自己的环境，再选择要测试的模型或智能体。 [打开 Docker 控制台](http://127.0.0.1:7325/)
 
 Docker 将环境和报告保存在命名卷中。[Docker 安装、更新与停止](docs/DOCKER.md)
+
+本机直接运行时，用 `uv run --extra agent trialoom serve --local` 启动即可自动进入本机账户。 [本机账户与团队管理](docs/CONSOLE.md)
 
 ### 试跑离线 CLI
 

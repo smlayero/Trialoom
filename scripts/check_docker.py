@@ -12,7 +12,12 @@ from uuid import uuid4
 def main() -> None:
     root = Path(__file__).resolve().parents[1]
     token = secrets.token_urlsafe(32)
-    env = {**os.environ, "TRIALOOM_USER_TOKEN": token, "TRIALOOM_PORT": "0"}
+    env = {
+        **os.environ,
+        "TRIALOOM_USER_TOKEN": token,
+        "TRIALOOM_ADMIN_USER": "local",
+        "TRIALOOM_PORT": "0",
+    }
     project = f"trialoom-smoke-{uuid4().hex}"
 
     def compose(*args: str, capture: bool = False) -> str:
@@ -28,6 +33,11 @@ def main() -> None:
 
     http = build_opener(ProxyHandler({}))
 
+    def account(*args: str) -> dict:
+        return json.loads(
+            compose("exec", "-T", "trialoom", "trialoom", "account", *args, capture=True)
+        )
+
     def api(route: str, body: object = None, key: str = token) -> dict:
         request = Request(
             url + route,
@@ -42,6 +52,9 @@ def main() -> None:
         url = "http://" + compose("port", "trialoom", "8765", capture=True)
         with http.open(url, timeout=10) as response:
             assert b"Trialoom" in response.read()
+        assert account("whoami")["account"]["administrator"]
+        member = account("create", "docker-smoke")["account"]
+        assert member in account("list")["accounts"]
         template = json.loads((root / "examples/environments/ticket-triage.json").read_text())
         ref = api("/v1/environments", template)["environment"]
         saved_template = api("/v1/environments/" + ref)
@@ -64,7 +77,8 @@ def main() -> None:
         url = "http://" + compose("port", "trialoom", "8765", capture=True)
         assert api(route + "/result") == report
         assert api("/v1/environments/" + ref) == saved_template
-        print("Docker console, scoring and volume persistence passed.")
+        assert member in account("list")["accounts"]
+        print("Docker console, account CLI, scoring and volume persistence passed.")
     finally:
         compose("down", "--volumes", "--rmi", "local")
 

@@ -147,6 +147,8 @@ Invoke-RestMethod "$url/v1/spaces/$id/cancel" -Method Post -Headers $owner -Cont
 
 启动时用 `--users path/to/users.json` 指定由服务管理员保管的 JSON 对象，每个稳定用户名对应一个独立随机令牌。文件放在源码目录外，并限制为管理账号可读。例如字段结构为 `{"alice":"<alice-token>","bob":"<bob-token>"}`。每个令牌至少 24 个 ASCII 字符，推荐使用上面的随机生成命令。更新令牌时沿用相同用户名即可继续读取该用户的历史结果。
 
+加上 `--admin alice` 可让指定的启动账号在控制台管理成员。网页登录使用账号名与访问密钥，HTTP 客户端依旧将访问密钥作为 Bearer 凭据。 [账户与用户管理](CONSOLE.md#团队账户与用户管理)
+
 默认每个用户最多同时使用 2 个空间，整个服务最多 16 个。用 --per-user 和 --capacity 调整。每个空间默认 12 次工具调用、180 秒，从启动空间时计时。超额创建返回 429，可在已有空间收尾后重新创建。超额工具调用使该空间以 BUDGET_EXHAUSTED 收尾，超时记录为 TIMEOUT。模型请求数和客户端进程资源由用户控制。
 
 默认提供全部 12 个标准场景。GET /v1/scenarios 可查看当前目录。管理员可额外挂载一份自定义场景，启动时静态校验。创建空间时按场景 ID 选择。自定义 task 会直接提供给 agent，请把公开日期、目标对象和任务要求写在这里。
@@ -157,7 +159,7 @@ uv run trialoom serve --users path/to/users.json --scenario-file examples/custom
 
 ## 运行与部署边界
 
-服务监听 127.0.0.1。其他电脑可使用 SSH 隧道（如 `ssh -N -L 8765:127.0.0.1:8765 user@server`）或受控的 HTTPS 反向代理接入。反向代理应保留 Authorization 头，并设置连接数、请求速率和超时限制。此版本适用于受信网络的小规模测试。CPU、磁盘和网络仍由同一主机共享。
+服务监听 127.0.0.1。其他电脑可使用 SSH 隧道（如 `ssh -N -L 8765:127.0.0.1:8765 user@server`）或受控的 HTTPS 反向代理接入。共享部署使用团队登录。为保留网页登录和 CLI 接入，反向代理应保留浏览器原始 `Host`（包括端口）以及 `Origin` 和 `Authorization`。此版本适用于受信网络的小规模测试。CPU、磁盘和网络仍由同一主机共享。
 
 每个数据根目录运行一个服务进程。证据位于 root/用户标识摘要/space_id，包含数据库、result.json、report.json、steps.jsonl、diagnosis.md 和 checkpoint.json。管理员可用现有 replay 命令重放已保存的动作。目录访问权限由部署者设置，agent 通过 HTTP 获取公开回执。
 
