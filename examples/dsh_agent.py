@@ -56,7 +56,7 @@ def main() -> int:
     parser.add_argument("--python", default=sys.executable, help="Python with trialoom[mcp]")
     parser.add_argument("--output", type=Path, default=Path("runs/dsh"))
     parser.add_argument("--timeout", type=float, default=300)
-    parser.add_argument("--config", type=Path, help="Connection JSON downloaded from the console")
+    parser.add_argument("--config", type=Path, help="Suite connection JSON from the console or CLI")
     args = parser.parse_args()
     if args.config:
         try:

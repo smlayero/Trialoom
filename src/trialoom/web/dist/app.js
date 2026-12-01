@@ -902,7 +902,7 @@ async function openScorePreview() {
 
 function renderEditor() {
   main.innerHTML = heading("创建一整套业务测试环境", "先定义环境，再添加正常流程、异常分支及各流程必须完成的目标。",
-    '<button class="button" data-action="import">导入整套 JSON</button><button class="button" data-action="new">选择起点</button>') +
+    '<a class="button" href="/console/environment-handbook.md" download>下载 AI 搭建手册</a><button class="button" data-action="import">导入整套 JSON</button><button class="button" data-action="new">选择起点</button>') +
     '<input type="file" id="import-file" class="hidden" accept=".json,application/json">';
   if (!state.draft || state.choosing) {
     main.innerHTML += startingChoices();

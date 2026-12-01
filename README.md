@@ -78,7 +78,7 @@ Most detailed guides are written in Chinese.
 
 | Task | Guide |
 | --- | --- |
-| Build or share an environment | [Console and environment editor](docs/CONSOLE.md) |
+| Build or share an environment | [AI authoring handbook (Chinese)](src/trialoom/web/dist/environment-handbook.md) · [Console and environment editor](docs/CONSOLE.md) |
 | Customize calendar scenarios | [Custom scenarios](docs/CUSTOM_SCENARIOS.md) · [Calendar contract](docs/CALENDAR_CONTRACT.md) · [Scenario coverage](docs/SCENARIO_COVERAGE.md) |
 | Connect models and agents | [Model APIs](docs/COMPATIBLE_MODELS.md) · [Remote agents](docs/REMOTE_AGENTS.md) · [DSH and MCP](docs/DSH_INTEGRATION.md) · [Python](docs/AGENT_INTEGRATION.md) |
 | Score and inspect results | [Scoring and acceptance](docs/SCORING.md) · [Agent reports](docs/AGENT_REPORTS.md) |
@@ -105,4 +105,6 @@ See the [architecture notes](docs/ARCHITECTURE.md) for the environment, runtime,
 
 ## Project status and license
 
-Trialoom is in development. APIs and file formats may change. An open-source license will be selected before the first public release.
+Trialoom is in development. APIs and file formats may change.
+
+Trialoom is source-available under the Apache License, Version 2.0, subject to the Commons Clause License Condition v1.0. The license allows use, modification, and redistribution, including internal testing, under its terms. Selling Trialoom as defined by the Commons Clause requires separate commercial permission from the licensor. [Full license](LICENSE)

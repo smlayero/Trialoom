@@ -234,17 +234,29 @@ def main() -> int:
     dsh = commands.add_parser("dsh-config", help="Print a DSH MCP connection patch without secrets")
     dsh.add_argument("--python", help="Python executable with trialoom[mcp] installed")
     check = commands.add_parser("connect-check", help="Check a suite without starting a test case")
-    check.add_argument("--config", type=Path, help="Downloaded connection JSON; otherwise use env")
+    check.add_argument("--config", type=Path, help="Suite connection JSON; otherwise use env")
     check.add_argument("--mcp", action="store_true", help="Also verify local MCP tool discovery")
+    connect = commands.add_parser(
+        "suite-connect", help="Create a suite and save its connection JSON"
+    )
+    connect.add_argument("--url", default="http://127.0.0.1:8765", help="Trialoom service URL")
+    connect.add_argument("--environment", required=True)
+    connect.add_argument("--output", required=True, type=Path)
+    connect.add_argument("--agent-name", default="remote-agent")
+    connect.add_argument("--repeat", type=int, default=1)
+    connect.add_argument("--capability", action="append")
     assess = commands.add_parser(
         "assess", help="Aggregate owned test evidence against business gates"
     )
     assess.add_argument("--url", default="http://127.0.0.1:8765")
     assess.add_argument("--space", action="append", required=True)
     assess.add_argument("--format", choices=("json", "markdown"), default="json")
-    templates = commands.add_parser("templates", help="Browse, upload and publish test templates")
+    templates = commands.add_parser("templates", help="Validate, browse and share test templates")
     templates.add_argument("--url", default="http://127.0.0.1:8765")
     tpl = templates.add_subparsers(dest="operation", required=True)
+    tpl.add_parser("validate", help="Check a complete environment offline").add_argument(
+        "file", type=Path
+    )
     listing = tpl.add_parser("list")
     listing.add_argument("--visibility", choices=("public", "private", "preset"))
     listing.add_argument("--points", action="store_true", help="List standalone test points")
@@ -349,6 +361,8 @@ def main() -> int:
             result = asyncio.run(check_connection(read_connection(args.config), mcp=args.mcp))
             print(json.dumps(result, ensure_ascii=False))
             return 0 if result["ready"] else 1
+        if args.command == "suite-connect":
+            return _suite_connect(args)
         if args.command == "assess":
             from trialoom.integrations.remote import RemoteHTTP
             from trialoom.scoring import render_summary
@@ -384,16 +398,41 @@ def main() -> int:
         return 2
 
 
+def _owner_token() -> str:
+    token = os.environ.get("TRIALOOM_USER_TOKEN", "").strip()
+    if not token:
+        raise ValueError("Set TRIALOOM_USER_TOKEN in the client environment")
+    return token
+
+
+def _suite_connect(args: argparse.Namespace) -> int:
+    from trialoom.integrations.connections import create_suite_connection
+    from trialoom.integrations.remote import RemoteHTTP
+
+    request: dict[str, object] = {
+        "environment": args.environment,
+        "agent_name": args.agent_name,
+        "repeat": args.repeat,
+    }
+    if args.capability is not None:
+        request["capabilities"] = args.capability
+    connection = create_suite_connection(RemoteHTTP(args.url, _owner_token()), request, args.output)
+    print(json.dumps({"suite_id": connection.suite_id, "connection_file": str(args.output)}))
+    return 0
+
+
 def _templates(args: argparse.Namespace) -> int:
     from urllib.parse import quote
 
-    from trialoom.environment_catalog import MIN_SUITE_WORKFLOWS
+    from trialoom.environment_catalog import MIN_SUITE_WORKFLOWS, validate_environment_file
     from trialoom.integrations.remote import RemoteHTTP
 
-    key = os.environ.get("TRIALOOM_USER_TOKEN", "").strip()
-    if not key:
-        raise ValueError("Set TRIALOOM_USER_TOKEN in the client environment")
-    host = RemoteHTTP(args.url, key)
+    if args.operation == "validate":
+        result = validate_environment_file(args.file)
+        print(json.dumps(result, ensure_ascii=True, indent=2))
+        return 0 if result["status"] == "VALID" else 2
+
+    host = RemoteHTTP(args.url, _owner_token())
     route = "v1/environments"
     data: dict[str, object]
     if args.operation == "list":

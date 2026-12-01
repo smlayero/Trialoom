@@ -26,8 +26,10 @@ from trialoom.environment_catalog import (
     Profile,
     Template,
     parse_template,
+    validation_issues,
 )
 from trialoom.integrations.calendar import CalendarTools
+from trialoom.integrations.remote import MAX_REQUEST_BYTES
 from trialoom.integrations.runner import (
     AgentBudget,
     ClaimStatus,
@@ -402,20 +404,10 @@ class Service:
                                 }
                             )
                         return 200, {"cases": cases, "minimum_score": rubric.minimum_score}
-                except ValidationError as exc:
-                    return 400, {
-                        "error": "Invalid configuration",
-                        "issues": [
-                            {"path": "/".join(str(p) for p in item["loc"]), "message": item["msg"]}
-                            for item in exc.errors(
-                                include_input=False, include_context=False, include_url=False
-                            )
-                        ],
-                    }
                 except ValueError as exc:
                     return 400, {
                         "error": "Invalid configuration",
-                        "issues": [{"path": "definition", "message": str(exc)}],
+                        "issues": validation_issues(exc),
                     }
                 return 200, {"status": "VALID"}
             publication = re.fullmatch(r"/v1/environments/(private:[a-f0-9]{64})/publish", path)
@@ -684,7 +676,7 @@ class Handler(BaseHTTPRequestHandler):
                 length = self.headers.get("Content-Length", "")
                 if not length.isascii() or not length.isdigit() or len(length) > 8:
                     raise ApiError(400, "Invalid content length")
-                if int(length) > 65536:
+                if int(length) > MAX_REQUEST_BYTES:
                     raise ApiError(413, "Request body exceeds 64 KiB")
                 body = json.loads(self.rfile.read(int(length)))
             future = asyncio.run_coroutine_threadsafe(

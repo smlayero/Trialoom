@@ -76,7 +76,7 @@ uv run trialoom regress
 
 | 要做什么 | 指南 |
 | --- | --- |
-| 搭建或共享业务环境 | [控制台与环境编辑器](docs/CONSOLE.md) |
+| 搭建或共享业务环境 | [AI 环境搭建手册](src/trialoom/web/dist/environment-handbook.md) · [控制台与环境编辑器](docs/CONSOLE.md) |
 | 自定义日历场景 | [自定义场景](docs/CUSTOM_SCENARIOS.md) · [日历行为契约](docs/CALENDAR_CONTRACT.md) · [场景覆盖](docs/SCENARIO_COVERAGE.md) |
 | 接入模型和智能体 | [模型 API](docs/COMPATIBLE_MODELS.md) · [远程智能体](docs/REMOTE_AGENTS.md) · [DSH 与 MCP](docs/DSH_INTEGRATION.md) · [Python 接入](docs/AGENT_INTEGRATION.md) |
 | 评分和检查验收结果 | [评分与验收](docs/SCORING.md) · [智能体报告](docs/AGENT_REPORTS.md) |
@@ -103,4 +103,6 @@ uv run python scripts/check_distribution.py
 
 ## 项目状态与许可
 
-Trialoom 仍在开发中，API 和文件格式可能变化。项目将在首次公开发布前确定开源许可证。
+Trialoom 仍在开发中，API 和文件格式可能变化。
+
+Trialoom 采用源码可见授权，适用 Apache License 2.0 附加 Commons Clause License Condition v1.0。用户可按条款使用、修改和再分发，包括在企业内部搭建测试环境。对外收费提供价值全部或主要来自 Trialoom 功能的产品或服务，需要另行取得商业许可。 [完整许可证](LICENSE)

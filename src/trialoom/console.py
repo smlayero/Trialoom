@@ -26,6 +26,7 @@ ASSETS = {
     "/console/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/console/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/console/seed.json": ("seed.json", "application/json"),
+    "/console/environment-handbook.md": ("environment-handbook.md", "text/markdown; charset=utf-8"),
 }
 
 

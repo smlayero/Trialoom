@@ -21,11 +21,13 @@ def main() -> None:
             raise ValueError("source distribution is missing checkpoint support")
         if not any(path.as_posix().endswith("src/trialoom/web/dist/app.js") for path in sources):
             raise ValueError("source distribution is missing the console")
-        for required in ("scripts/wsl.sh", "scripts/wsl.ps1", "docs/WSL.md"):
-            if not any(path.as_posix().endswith(required) for path in sources):
+        for required in ("LICENSE", "scripts/wsl.sh", "scripts/wsl.ps1", "docs/WSL.md"):
+            if not any(path.as_posix().partition("/")[2] == required for path in sources):
                 raise ValueError(f"source distribution is missing {required}")
     with zipfile.ZipFile(wheels[0]) as archive:
         names = archive.namelist()
+        if not any(name.endswith(".dist-info/licenses/LICENSE") for name in names):
+            raise ValueError("wheel is missing the license")
         for required in (
             "trialoom/snapshots.py",
             "trialoom/replay.py",
@@ -37,6 +39,7 @@ def main() -> None:
             "trialoom/web/dist/styles.css",
             "trialoom/web/dist/app.js",
             "trialoom/web/dist/seed.json",
+            "trialoom/web/dist/environment-handbook.md",
             "trialoom/scenarios/authoring.py",
             "trialoom/integrations/calendar.py",
             "trialoom/integrations/pydantic_ai.py",

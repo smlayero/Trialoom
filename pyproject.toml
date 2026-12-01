@@ -7,6 +7,8 @@ name = "trialoom"
 version = "0.1.0.dev1"
 description = "Deterministic, stateful rehearsal environments for AI agents"
 readme = "README.md"
+license = "LicenseRef-Trialoom-Apache-2.0-Commons-Clause-1.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = ["pydantic>=2.10,<3"]
 
@@ -29,7 +31,7 @@ packages = ["src/trialoom"]
 [tool.hatch.build.targets.sdist]
 include = [
   "/src", "/tests", "/examples", "/docs", "/scripts",
-  "/README.md", "/README.zh-CN.md", "/pyproject.toml", "/uv.lock", "/.python-version",
+  "/README.md", "/README.zh-CN.md", "/LICENSE", "/pyproject.toml", "/uv.lock", "/.python-version",
   "/.gitignore", "/.github/workflows/ci.yml",
   "/Dockerfile", "/.dockerignore", "/compose.yaml",
 ]

@@ -6,12 +6,19 @@ from contextlib import closing
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import Field, SerializerFunctionWrapHandler, field_validator, model_serializer
+from pydantic import (
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    field_validator,
+    model_serializer,
+)
 
 from trialoom.contracts import Context, Observation, Scenario
 from trialoom.contracts.json import digest, resolve
 from trialoom.contracts.models import StrictModel
 from trialoom.environments.records import RecordEnvironment
+from trialoom.integrations.remote import MAX_REQUEST_BYTES
 from trialoom.integrations.runner import ClaimStatus
 from trialoom.scenarios.authoring import validate_calendar_scenario
 from trialoom.scoring import Rubric
@@ -128,6 +135,9 @@ class EnvironmentDefinition(StrictModel):
                 raise ValueError(f"test_points/{index}/name: provide a workflow name")
             try:
                 point.definition.check()
+            except ValidationError as exc:
+                messages = ", ".join(issue["message"] for issue in validation_issues(exc))
+                raise ValueError(f"test_points/{index}/definition: {messages}") from None
             except ValueError as exc:
                 raise ValueError(f"test_points/{index}/definition: {exc}") from exc
 
@@ -173,6 +183,45 @@ def parse_template(body: object) -> Template:
     if isinstance(body, dict) and "test_points" in body:
         return EnvironmentDefinition.model_validate(body)
     return Definition.model_validate(body)
+
+
+def validation_issues(error: ValueError) -> list[dict[str, str]]:
+    if isinstance(error, ValidationError):
+        return [
+            {"path": "/".join(str(part) for part in item["loc"]), "message": item["msg"]}
+            for item in error.errors(include_input=False, include_context=False, include_url=False)
+        ]
+    return [{"path": "definition", "message": str(error)}]
+
+
+def validate_environment_file(path: Path) -> dict[str, object]:
+    try:
+        with path.open("rb") as handle:
+            raw = handle.read(MAX_REQUEST_BYTES + 1)
+        if len(raw) > MAX_REQUEST_BYTES:
+            raise ValueError("The import file exceeds 64 KiB")
+        body = json.loads(raw.decode("utf-8-sig"))
+        if len(json.dumps(body)) > MAX_REQUEST_BYTES:
+            raise ValueError("The encoded upload exceeds 64 KiB")
+    except (OSError, ValueError) as exc:
+        return {"status": "INVALID", "issues": [{"path": "file", "message": str(exc)}]}
+    try:
+        environment = EnvironmentDefinition.model_validate(body)
+        if len(environment.test_points) < MIN_SUITE_WORKFLOWS:
+            message = f"A full environment needs at least {MIN_SUITE_WORKFLOWS} workflows"
+            return {
+                "status": "INVALID",
+                "issues": [{"path": "test_points", "message": message}],
+            }
+        environment.check()
+    except ValueError as exc:
+        return {"status": "INVALID", "issues": validation_issues(exc)}
+    return {
+        "status": "VALID",
+        "name": environment.name,
+        "test_points": [point.id for point in environment.test_points],
+        "required_capabilities": environment.capabilities(),
+    }
 
 
 class Library:

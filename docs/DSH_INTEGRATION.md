@@ -8,6 +8,8 @@ Trialoom 负责各流程的独立状态、工具执行、目标校验和整套�
 
 ## 创建连接
 
+如果要从业务描述开始，可把搭建手册交给 AI 生成整套 JSON。CLI 的 `templates validate` 可离线校验，`templates upload` 可保存为私有环境，`suite-connect` 使用环境引用创建与网页下载相同格式的连接文件。 [AI 环境搭建手册](../src/trialoom/web/dist/environment-handbook.md)
+
 工作台可选择 DSH、其他 MCP 智能体或自己的 Python 智能体，分别显示接入命令。
 推荐下载连接 JSON，并先执行只读检查：
 

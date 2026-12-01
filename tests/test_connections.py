@@ -1,15 +1,109 @@
+import asyncio
 import json
+import os
 import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
+from urllib.request import urlopen
 
 import pytest
 from test_environments import workflow_package
 from test_mcp import create_suite
 from test_remote import ALICE, BOB, api, server
 
+from trialoom.environment_catalog import validate_environment_file
 from trialoom.integrations.connections import Connection, check_connection, read_connection
+from trialoom.integrations.mcp import SuiteBridge
+
+
+def test_authoring_checks_full_suite_without_echoing_initial_data(tmp_path):
+    package = workflow_package()
+    path = tmp_path / "environment.json"
+    single = {**package, "test_points": package["test_points"][:1]}
+    path.write_text(json.dumps(single), encoding="utf-8")
+    result = validate_environment_file(path)
+    assert result["status"] == "INVALID"
+    assert result["issues"][0]["path"] == "test_points"
+
+    initial = package["test_points"][0]["definition"]["scenario"]["initial_state"]
+    initial["values"]["sample"] = "do-not-echo-this-data"
+    initial["tools"]["read_ticket"]["field"] = "unknown"
+    path.write_text(json.dumps(package), encoding="utf-8")
+    result = validate_environment_file(path)
+    assert result["status"] == "INVALID"
+    assert "test_points/0/definition" in str(result)
+    assert "do-not-echo-this-data" not in str(result)
+
+    path.write_text(" " * 65537, encoding="utf-8")
+    assert "64 KiB" in str(validate_environment_file(path))
+
+
+async def test_downloaded_handbook_example_imports_and_runs_via_suite_bridge(tmp_path):
+    def download(url):
+        with urlopen(url + "/console/environment-handbook.md", timeout=10) as response:
+            return response.read().decode("utf-8")
+
+    def cli(*args, token=None):
+        env = dict(os.environ)
+        env.pop("TRIALOOM_USER_TOKEN", None)
+        if token is not None:
+            env["TRIALOOM_USER_TOKEN"] = token
+        return subprocess.run(
+            [sys.executable, "-m", "trialoom", *args],
+            capture_output=True,
+            text=True,
+            timeout=25,
+            env=env,
+        )
+
+    with server(tmp_path) as url:
+        handbook = await asyncio.to_thread(download, url)
+        example = handbook.split("~~~json\n", 1)[1].split("\n~~~", 1)[0]
+        source = tmp_path / "my-environment.json"
+        source.write_text(example, encoding="utf-8")
+        checked = cli("templates", "validate", str(source))
+        assert checked.returncode == 0, checked.stderr
+        assert json.loads(checked.stdout)["test_points"] == [
+            "limit-approval",
+            "above-limit",
+            "missing-receipt",
+        ]
+
+        uploaded = cli("templates", "--url", url, "upload", str(source), token=ALICE)
+        assert uploaded.returncode == 0, uploaded.stderr
+        ref = json.loads(uploaded.stdout)["environment"]
+        assert ref.startswith("private:")
+        api(url, f"/v1/environment-suites/{ref}", BOB, expected=404)
+
+        output = tmp_path / "trialoom-connection-with spaces.json"
+        command = ("suite-connect", "--url", url, "--environment", ref, "--output", str(output))
+        denied = cli(*command, token=BOB)
+        assert denied.returncode == 2 and not output.exists()
+        created = cli(*command, token=ALICE)
+        assert created.returncode == 0, created.stderr
+        config = read_connection(output)
+        assert config.suite_id == json.loads(created.stdout)["suite_id"]
+        assert config.agent_token not in created.stdout + created.stderr
+        assert ALICE not in output.read_text(encoding="utf-8")
+        if os.name == "posix":
+            assert output.stat().st_mode & 0o777 == 0o600
+        assert cli(*command, token=ALICE).returncode == 2
+        assert read_connection(output) == config
+        assert len(api(url, "/v1/suites", ALICE)["suites"]) == 1
+        assert (await check_connection(config))["ready"]
+        assert api(url, "/v1/spaces", ALICE)["spaces"] == []
+
+        bridge = SuiteBridge(config.url, config.suite_id, config.agent_token)
+        for decision in ("approved", "manual_review", "needs_receipt"):
+            case = await bridge.next_task()
+            cid = case["case_id"]
+            assert (await bridge.call(cid, "read_claim", {}))["code"] == "OK"
+            assert (await bridge.call(cid, "set_decision", {"value": decision}))["code"] == "OK"
+            await bridge.close_case(cid, "finish", {"status": "completed", "explanation": decision})
+        assert await bridge.next_task() == {"status": "FINISHED"}
+        report = api(url, f"/v1/suites/{config.suite_id}/result", ALICE)
+        assert report["qualified_points"] == 3 and report["summary"]["decision"] == "MET"
 
 
 async def test_suite_preflight_is_read_only_and_scoped(tmp_path):

@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import sys
+from contextlib import suppress
 from importlib import import_module
 from pathlib import Path
 from typing import Any, Literal
@@ -53,6 +54,32 @@ def read_connection(path: Path | None = None) -> Connection:
         raise ValueError(
             "Invalid connection configuration; check the file or environment"
         ) from None
+
+
+def create_suite_connection(
+    client: RemoteHTTP, request: dict[str, object], output: Path
+) -> Connection:
+    """Create a suite and save its agent credential in a new local file."""
+    descriptor = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    connection = None
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            result = client.request("v1/suites", request)
+            try:
+                connection = Connection(
+                    url=client.base, suite_id=result["suite_id"], agent_token=result["agent_token"]
+                )
+            except (KeyError, TypeError, ValidationError):
+                raise ValueError("Invalid suite creation response") from None
+            handle.write(connection.model_dump_json(indent=2) + "\n")
+    except BaseException:
+        with suppress(OSError):
+            output.unlink()
+        if connection is not None:
+            with suppress(OSError, ValueError):
+                client.request(f"v1/suites/{connection.suite_id}/cancel", {})
+        raise
+    return connection
 
 
 async def check_connection(

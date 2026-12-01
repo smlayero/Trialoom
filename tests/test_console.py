@@ -18,6 +18,7 @@ def test_console_assets_and_environment_validation(tmp_path):
             ("/console/app.js", "text/javascript"),
             ("/console/styles.css", "text/css"),
             ("/console/seed.json", "application/json"),
+            ("/console/environment-handbook.md", "text/markdown"),
         ):
             with urlopen(url + path, timeout=10) as response:
                 assert response.status == 200

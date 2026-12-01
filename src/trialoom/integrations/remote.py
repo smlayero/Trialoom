@@ -13,6 +13,8 @@ from trialoom.contracts import Observation
 from trialoom.integrations.calendar import CalendarTools
 from trialoom.integrations.runner import AgentCallback, CompletionClaim
 
+MAX_REQUEST_BYTES = 64 * 1024
+
 
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args: Any) -> None:
