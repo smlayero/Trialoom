@@ -211,14 +211,14 @@ def test_model_api_cli_loads_selected_templates(tmp_path):
             )
             ref = json.loads(published.stdout)["publication"]["environment"]
             listing = subprocess.run(
-                [*cli, "list", "--visibility", "public"],
+                [*cli, "list", "--points", "--visibility", "public"],
                 capture_output=True,
                 text=True,
                 timeout=10,
                 check=True,
                 env={**os.environ, "TRIALOOM_USER_TOKEN": BOB},
             )
-            assert [e["environment"] for e in json.loads(listing.stdout)["environments"]] == [ref]
+            assert [e["environment"] for e in json.loads(listing.stdout)["test_points"]] == [ref]
             cmd = [
                 sys.executable,
                 "-m",

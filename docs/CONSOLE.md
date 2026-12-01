@@ -27,7 +27,17 @@ uv run --extra agent trialoom serve --port 8765 --root runs/remote
 首次开始或修改模型地址、ID、密钥后会先检测。页面区分凭据错误、限流、网络故障、
 无效响应和未确认工具调用，检查未通过时不启动整套测试。
 
-会议预设在市场中统一显示为“会议环境测试”，包含创建、改期、取消、权限、并发、幂等和故障恢复等 12 个测试点。点击详情可查看全部测试点及任务；点击加载一次带入整套环境，工作台中的重复次数表示整套环境的轮数。
+市场以整套业务环境为单位，每套显示一张卡片。点击「详情」可展开各测试点，点击「加载整套」一次加载全部测试点。工作台的重复次数表示整套环境的轮数。
+
+| 内置环境 | CLI 引用 | 测试点 | 覆盖范围 |
+| --- | --- | ---: | --- |
+| 会议环境测试 | `meetings` | 12 | 创建、改期、取消、权限、并发、幂等与故障恢复 |
+| 客服工单全流程测试 | `support` | 3 | 账单、技术和信息不足工单的分流、处理与状态流转 |
+| 采购申请审批 | `procurement-approval` | 4 | 额度临界值、财务复核、缺报价和限制品类 |
+| 售后退货处理 | `after-sales-returns` | 4 | 期限临界值、超期关闭、质量复核和补交凭证 |
+| 入职权限开通 | `onboarding-access` | 5 | 基础权限、额外权限、主管审批、安全复核与培训条件 |
+
+自建环境按同一业务的多条完整流程归组，覆盖正常路径、异常分支和适用的业务边界。只有一条流程时，保存后可在「我的环境」的「单点用例」里试跑或补充流程，补齐后再作为整套环境发布。
 
 模型模式下，服务端依次执行全部测试点；各点拥有独立初态、工具预算和超时。运行记录按一套环境展示，整套报告列出每个测试点的完成情况、分数及目标证据。整套分数按测试点等权平均，未执行的点计 0 分；全部测试点覆盖且各点达到设定规则后才判定整套达标。业务失败后继续执行其他测试点，执行异常会停止后续测试并保留未执行项。取消整套测试会停止当前点，保留已有证据。
 
@@ -35,7 +45,7 @@ uv run --extra agent trialoom serve --port 8765 --root runs/remote
 未达标流程默认展开；已完成目标可以展开查看。重复测试门槛展示还缺多少样本，
 执行异常、完成声明错误与目标失败分别说明。没有评分证据的流程不会混入已确认失败的目标数量。
 
-外部 agent 在会议工作台获得一个套件连接，而不是逐项创建空间。使用 `run_remote_suite` 一次接入即可依次领取全部测试点：
+外部 agent 在工作台获得一个套件连接，使用 `run_remote_suite` 一次接入即可依次领取全部测试点。
 
 ```python
 import asyncio
@@ -96,7 +106,7 @@ uv run trialoom templates upload examples/environments/support-workflows.json --
 uv run --extra agent trialoom model-test --base-url https://api.example.com/v1 --model MODEL --environment REF --repeat 2
 ```
 
-model-test 会在每一轮中执行整套流程，保存 suite_id 和各流程的 space_ids；重复轮次共同进入业务评分。它也接受内置的 meetings 引用。单点模板的旧用法保持兼容。
+`model-test` 每轮执行整套流程，保存 `suite_id` 和各流程的 `space_ids`，并用全部轮次计算业务评分。内置环境可直接使用上表的引用，例如 `--environment procurement-approval`。`trialoom templates list` 列出整套环境，`trialoom templates list --points` 列出独立用例。
 
 ## 凭据和运行边界
 
@@ -117,9 +127,10 @@ model-test 会在每一轮中执行整套流程，保存 suite_id 和各流程�
 | POST /v1/environments/validate | 用户 | 校验定义，错误返回 issues 中的路径和原因，不保存模板 |
 | POST /v1/environments/preview | 用户 | 接收单个流程 definition，返回全部目标达成及逐项未达成时的分数和阻断原因；使用实际计分规则，不创建测试空间 |
 | POST /v1/spaces/{id}/model | 空间所属用户 | 为新的活跃空间启动一次模型任务，返回 HTTP 202 |
-| GET /v1/environment-suites 或 /v1/environment-suites/meetings | 用户 | 浏览会议环境及全部测试点 |
+| GET /v1/environment-suites | 用户 | 列出内置、私有和公共整套环境。自己的单点用例单独返回在 `single_points` |
+| GET /v1/environment-suites/{ref} | 用户 | 读取一套可见环境的全部测试点和完整定义 |
 | POST /v1/environments | 用户 | 保存自建整套环境，也兼容旧单点定义；发布与撤下接口作用于整个版本 |
-| POST /v1/suites | 用户 | 创建整套测试，environment 为 meetings 或可见的私有、公共环境引用；可选 repeat 和 capabilities |
+| POST /v1/suites | 用户 | 创建测试，`environment` 接受内置、私有和公共环境引用，可选 `repeat` 和 `capabilities` |
 | GET /v1/suites 或 /v1/suites/{id}/result | 所属用户 | 读取整套记录、覆盖情况和业务验收 |
 | POST /v1/suites/{id}/model 或 /cancel | 所属用户 | 启动整套模型执行，或取消整套测试 |
 | POST /v1/suites/{id}/next | 本次套件令牌 | 领取下一个独立测试点，空正文 {}；重复领取返回同一活跃测试点 |

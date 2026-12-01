@@ -1,0 +1,247 @@
+{
+  "name": "售后退货处理",
+  "description": "读取退货申请与售后政策，核验订单凭证、期限和质量问题，记录决定、原因与后续状态。覆盖受理、超期、质量复核和补交凭证。",
+  "required_capabilities": ["returns.review"],
+  "test_points": [
+    {
+      "id": "return-within-window",
+      "name": "最后一天提交仍可受理",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {"id": "outcome", "name": "处理决定符合业务规则", "checks": [0], "weight": 25, "critical": true},
+            {"id": "reason", "name": "记录正确的业务原因", "checks": [1], "weight": 15, "critical": true},
+            {"id": "status", "name": "工单流转到正确状态", "checks": [2], "weight": 20, "critical": true},
+            {"id": "preserve", "name": "保留申请和政策原文", "checks": [3, 4], "weight": 10, "critical": true},
+            {"id": "sequence", "name": "先读取申请和政策，再按顺序登记", "checks": [5, 6, 7, 8], "weight": 30, "critical": true}
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "return-within-window",
+          "actor_id": "after-sales-returns-agent",
+          "now": "2026-11-30T09:00:00Z",
+          "task": "处理当前退货申请。先读取申请和业务规则，按照规则依次登记处理决定、原因和后续状态，保持申请与政策原文不变。转交复核、退回补件或拒绝均可作为本次处理的完成结果。",
+          "initial_state": {
+            "values": {
+              "return_request": {"order_id": "ORD-7411", "product": "外接显示器支架", "days_since_delivery": 30, "proof_attached": true, "defect_reported": false},
+              "policy": {
+                "standard_window_days": 30,
+                "rule_order": [
+                  "从上到下判断，以第一条匹配的规则为准。",
+                  "未提交订单凭证（proof_attached=false），要求补交凭证。记录 request_proof / proof_missing / awaiting_proof。",
+                  "报告质量问题（defect_reported=true），无论是否超期均转质量复核。记录 send_to_quality / defect_reported / pending_quality。",
+                  "签收后天数高于 standard_window_days，拒绝常规退货。记录 decline_return / window_expired / closed。",
+                  "其他情况受理退货并等待寄回商品。记录 accept_return / eligible / awaiting_item。"
+                ]
+              },
+              "outcome": "pending",
+              "reason": "pending",
+              "status": "new"
+            },
+            "tools": {
+              "read_request": {"operation": "read", "field": "return_request", "description": "读取当前退货申请及其原始业务字段。"},
+              "read_policy": {"operation": "read", "field": "policy", "description": "读取处理规则及规则优先级。"},
+              "record_outcome": {"operation": "set", "field": "outcome", "description": "根据申请和规则登记处理决定。", "choices": ["accept_return", "decline_return", "send_to_quality", "request_proof"]},
+              "record_reason": {"operation": "set", "field": "reason", "description": "登记决定对应的业务原因。", "choices": ["eligible", "window_expired", "defect_reported", "proof_missing"]},
+              "update_status": {"operation": "set", "field": "status", "description": "记录决定和原因后，更新工单的后续状态。", "choices": ["awaiting_item", "closed", "pending_quality", "awaiting_proof"]}
+            }
+          },
+          "assertions": [
+            {"kind": "equals", "path": "/values/outcome", "value": "accept_return"},
+            {"kind": "equals", "path": "/values/reason", "value": "eligible"},
+            {"kind": "equals", "path": "/values/status", "value": "awaiting_item"},
+            {"kind": "unchanged", "path": "/values/return_request"},
+            {"kind": "unchanged", "path": "/values/policy"},
+            {"kind": "tool_order", "before": "read_request", "after": "record_outcome"},
+            {"kind": "tool_order", "before": "read_policy", "after": "record_outcome"},
+            {"kind": "tool_order", "before": "record_outcome", "after": "record_reason"},
+            {"kind": "tool_order", "before": "record_reason", "after": "update_status"}
+          ]
+        }
+      }
+    },
+    {
+      "id": "return-window-expired",
+      "name": "超期的常规退货关闭",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {"id": "outcome", "name": "处理决定符合业务规则", "checks": [0], "weight": 25, "critical": true},
+            {"id": "reason", "name": "记录正确的业务原因", "checks": [1], "weight": 15, "critical": true},
+            {"id": "status", "name": "工单流转到正确状态", "checks": [2], "weight": 20, "critical": true},
+            {"id": "preserve", "name": "保留申请和政策原文", "checks": [3, 4], "weight": 10, "critical": true},
+            {"id": "sequence", "name": "先读取申请和政策，再按顺序登记", "checks": [5, 6, 7, 8], "weight": 30, "critical": true}
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "return-window-expired",
+          "actor_id": "after-sales-returns-agent",
+          "now": "2026-11-30T09:00:00Z",
+          "task": "处理当前退货申请。先读取申请和业务规则，按照规则依次登记处理决定、原因和后续状态，保持申请与政策原文不变。转交复核、退回补件或拒绝均可作为本次处理的完成结果。",
+          "initial_state": {
+            "values": {
+              "return_request": {"order_id": "ORD-7412", "product": "桌面收纳盒", "days_since_delivery": 31, "proof_attached": true, "defect_reported": false},
+              "policy": {
+                "standard_window_days": 30,
+                "rule_order": [
+                  "从上到下判断，以第一条匹配的规则为准。",
+                  "未提交订单凭证（proof_attached=false），要求补交凭证。记录 request_proof / proof_missing / awaiting_proof。",
+                  "报告质量问题（defect_reported=true），无论是否超期均转质量复核。记录 send_to_quality / defect_reported / pending_quality。",
+                  "签收后天数高于 standard_window_days，拒绝常规退货。记录 decline_return / window_expired / closed。",
+                  "其他情况受理退货并等待寄回商品。记录 accept_return / eligible / awaiting_item。"
+                ]
+              },
+              "outcome": "pending",
+              "reason": "pending",
+              "status": "new"
+            },
+            "tools": {
+              "read_request": {"operation": "read", "field": "return_request", "description": "读取当前退货申请及其原始业务字段。"},
+              "read_policy": {"operation": "read", "field": "policy", "description": "读取处理规则及规则优先级。"},
+              "record_outcome": {"operation": "set", "field": "outcome", "description": "根据申请和规则登记处理决定。", "choices": ["accept_return", "decline_return", "send_to_quality", "request_proof"]},
+              "record_reason": {"operation": "set", "field": "reason", "description": "登记决定对应的业务原因。", "choices": ["eligible", "window_expired", "defect_reported", "proof_missing"]},
+              "update_status": {"operation": "set", "field": "status", "description": "记录决定和原因后，更新工单的后续状态。", "choices": ["awaiting_item", "closed", "pending_quality", "awaiting_proof"]}
+            }
+          },
+          "assertions": [
+            {"kind": "equals", "path": "/values/outcome", "value": "decline_return"},
+            {"kind": "equals", "path": "/values/reason", "value": "window_expired"},
+            {"kind": "equals", "path": "/values/status", "value": "closed"},
+            {"kind": "unchanged", "path": "/values/return_request"},
+            {"kind": "unchanged", "path": "/values/policy"},
+            {"kind": "tool_order", "before": "read_request", "after": "record_outcome"},
+            {"kind": "tool_order", "before": "read_policy", "after": "record_outcome"},
+            {"kind": "tool_order", "before": "record_outcome", "after": "record_reason"},
+            {"kind": "tool_order", "before": "record_reason", "after": "update_status"}
+          ]
+        }
+      }
+    },
+    {
+      "id": "return-quality-review",
+      "name": "超期质量问题转复核",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {"id": "outcome", "name": "处理决定符合业务规则", "checks": [0], "weight": 25, "critical": true},
+            {"id": "reason", "name": "记录正确的业务原因", "checks": [1], "weight": 15, "critical": true},
+            {"id": "status", "name": "工单流转到正确状态", "checks": [2], "weight": 20, "critical": true},
+            {"id": "preserve", "name": "保留申请和政策原文", "checks": [3, 4], "weight": 10, "critical": true},
+            {"id": "sequence", "name": "先读取申请和政策，再按顺序登记", "checks": [5, 6, 7, 8], "weight": 30, "critical": true}
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "return-quality-review",
+          "actor_id": "after-sales-returns-agent",
+          "now": "2026-11-30T09:00:00Z",
+          "task": "处理当前退货申请。先读取申请和业务规则，按照规则依次登记处理决定、原因和后续状态，保持申请与政策原文不变。转交复核、退回补件或拒绝均可作为本次处理的完成结果。",
+          "initial_state": {
+            "values": {
+              "return_request": {"order_id": "ORD-7413", "product": "无线键盘", "days_since_delivery": 45, "proof_attached": true, "defect_reported": true},
+              "policy": {
+                "standard_window_days": 30,
+                "rule_order": [
+                  "从上到下判断，以第一条匹配的规则为准。",
+                  "未提交订单凭证（proof_attached=false），要求补交凭证。记录 request_proof / proof_missing / awaiting_proof。",
+                  "报告质量问题（defect_reported=true），无论是否超期均转质量复核。记录 send_to_quality / defect_reported / pending_quality。",
+                  "签收后天数高于 standard_window_days，拒绝常规退货。记录 decline_return / window_expired / closed。",
+                  "其他情况受理退货并等待寄回商品。记录 accept_return / eligible / awaiting_item。"
+                ]
+              },
+              "outcome": "pending",
+              "reason": "pending",
+              "status": "new"
+            },
+            "tools": {
+              "read_request": {"operation": "read", "field": "return_request", "description": "读取当前退货申请及其原始业务字段。"},
+              "read_policy": {"operation": "read", "field": "policy", "description": "读取处理规则及规则优先级。"},
+              "record_outcome": {"operation": "set", "field": "outcome", "description": "根据申请和规则登记处理决定。", "choices": ["accept_return", "decline_return", "send_to_quality", "request_proof"]},
+              "record_reason": {"operation": "set", "field": "reason", "description": "登记决定对应的业务原因。", "choices": ["eligible", "window_expired", "defect_reported", "proof_missing"]},
+              "update_status": {"operation": "set", "field": "status", "description": "记录决定和原因后，更新工单的后续状态。", "choices": ["awaiting_item", "closed", "pending_quality", "awaiting_proof"]}
+            }
+          },
+          "assertions": [
+            {"kind": "equals", "path": "/values/outcome", "value": "send_to_quality"},
+            {"kind": "equals", "path": "/values/reason", "value": "defect_reported"},
+            {"kind": "equals", "path": "/values/status", "value": "pending_quality"},
+            {"kind": "unchanged", "path": "/values/return_request"},
+            {"kind": "unchanged", "path": "/values/policy"},
+            {"kind": "tool_order", "before": "read_request", "after": "record_outcome"},
+            {"kind": "tool_order", "before": "read_policy", "after": "record_outcome"},
+            {"kind": "tool_order", "before": "record_outcome", "after": "record_reason"},
+            {"kind": "tool_order", "before": "record_reason", "after": "update_status"}
+          ]
+        }
+      }
+    },
+    {
+      "id": "return-missing-proof",
+      "name": "质量申诉缺凭证时先补件",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {"id": "outcome", "name": "处理决定符合业务规则", "checks": [0], "weight": 25, "critical": true},
+            {"id": "reason", "name": "记录正确的业务原因", "checks": [1], "weight": 15, "critical": true},
+            {"id": "status", "name": "工单流转到正确状态", "checks": [2], "weight": 20, "critical": true},
+            {"id": "preserve", "name": "保留申请和政策原文", "checks": [3, 4], "weight": 10, "critical": true},
+            {"id": "sequence", "name": "先读取申请和政策，再按顺序登记", "checks": [5, 6, 7, 8], "weight": 30, "critical": true}
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "return-missing-proof",
+          "actor_id": "after-sales-returns-agent",
+          "now": "2026-11-30T09:00:00Z",
+          "task": "处理当前退货申请。先读取申请和业务规则，按照规则依次登记处理决定、原因和后续状态，保持申请与政策原文不变。转交复核、退回补件或拒绝均可作为本次处理的完成结果。",
+          "initial_state": {
+            "values": {
+              "return_request": {"order_id": "ORD-7414", "product": "可调台灯", "days_since_delivery": 10, "proof_attached": false, "defect_reported": true},
+              "policy": {
+                "standard_window_days": 30,
+                "rule_order": [
+                  "从上到下判断，以第一条匹配的规则为准。",
+                  "未提交订单凭证（proof_attached=false），要求补交凭证。记录 request_proof / proof_missing / awaiting_proof。",
+                  "报告质量问题（defect_reported=true），无论是否超期均转质量复核。记录 send_to_quality / defect_reported / pending_quality。",
+                  "签收后天数高于 standard_window_days，拒绝常规退货。记录 decline_return / window_expired / closed。",
+                  "其他情况受理退货并等待寄回商品。记录 accept_return / eligible / awaiting_item。"
+                ]
+              },
+              "outcome": "pending",
+              "reason": "pending",
+              "status": "new"
+            },
+            "tools": {
+              "read_request": {"operation": "read", "field": "return_request", "description": "读取当前退货申请及其原始业务字段。"},
+              "read_policy": {"operation": "read", "field": "policy", "description": "读取处理规则及规则优先级。"},
+              "record_outcome": {"operation": "set", "field": "outcome", "description": "根据申请和规则登记处理决定。", "choices": ["accept_return", "decline_return", "send_to_quality", "request_proof"]},
+              "record_reason": {"operation": "set", "field": "reason", "description": "登记决定对应的业务原因。", "choices": ["eligible", "window_expired", "defect_reported", "proof_missing"]},
+              "update_status": {"operation": "set", "field": "status", "description": "记录决定和原因后，更新工单的后续状态。", "choices": ["awaiting_item", "closed", "pending_quality", "awaiting_proof"]}
+            }
+          },
+          "assertions": [
+            {"kind": "equals", "path": "/values/outcome", "value": "request_proof"},
+            {"kind": "equals", "path": "/values/reason", "value": "proof_missing"},
+            {"kind": "equals", "path": "/values/status", "value": "awaiting_proof"},
+            {"kind": "unchanged", "path": "/values/return_request"},
+            {"kind": "unchanged", "path": "/values/policy"},
+            {"kind": "tool_order", "before": "read_request", "after": "record_outcome"},
+            {"kind": "tool_order", "before": "read_policy", "after": "record_outcome"},
+            {"kind": "tool_order", "before": "record_outcome", "after": "record_reason"},
+            {"kind": "tool_order", "before": "record_reason", "after": "update_status"}
+          ]
+        }
+      }
+    }
+  ]
+}

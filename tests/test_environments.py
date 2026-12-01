@@ -173,6 +173,134 @@ def test_environment_seed_and_validation(tmp_path):
         api(url, "/v1/spaces", ALICE, {"environment": ref}, 400)
 
 
+def test_catalog_and_cli_count_complete_environments_only(tmp_path):
+    package = workflow_package()
+    workflow = package["test_points"][0]
+    single = {**package, "test_points": [workflow]}
+    with server(tmp_path) as url:
+        route = "/v1/environments"
+
+        def publish(definition):
+            private = api(url, route, ALICE, definition, 201)["environment"]
+            public = api(url, f"{route}/{private}/publish", ALICE, {}, 201)["environment"]
+            return private, public
+
+        private, public = publish(package)
+        single_refs = {*publish(single), *publish(workflow["definition"])}
+        grouped = "/v1/environment-suites"
+        mine = api(url, grouped, ALICE)
+        other = api(url, grouped, BOB)
+        mine_refs = {item["environment"] for item in mine["environments"]}
+        other_refs = {item["environment"] for item in other["environments"]}
+        assert {private, public} <= mine_refs and public in other_refs and private not in other_refs
+        assert mine_refs.isdisjoint(single_refs) and other_refs.isdisjoint(single_refs)
+        assert {item["environment"] for item in mine["single_points"]} == single_refs
+        assert other["single_points"] == []
+        assert len(api(url, f"{grouped}/{public}", BOB)["definition"]["test_points"]) == 3
+        api(url, f"{grouped}/{private}", BOB, expected=404)
+        for ref in single_refs:
+            api(url, f"{grouped}/{ref}", ALICE, expected=404)
+            api(url, f"{route}/{ref}", ALICE)
+
+        def templates(*args):
+            result = subprocess.run(
+                [sys.executable, "-m", "trialoom", "templates", "--url", url, *args],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=True,
+                env={**os.environ, "TRIALOOM_USER_TOKEN": ALICE},
+            )
+            return json.loads(result.stdout)
+
+        assert {item["environment"] for item in templates("list")["environments"]} == mine_refs
+        points = templates("list", "--points", "--visibility", "private")["test_points"]
+        assert {item["environment"] for item in points} == {
+            ref for ref in single_refs if ref.startswith("private:")
+        }
+        assert len(templates("show", "procurement-approval")["test_points"]) == 4
+
+
+def test_builtin_record_environments_run_every_branch(tmp_path):
+    expected = {
+        "procurement-approval": (
+            "request_id",
+            {
+                "PO-1041": ("approve", "within_limit", "approved"),
+                "PO-1042": ("send_to_finance", "over_limit", "pending_finance"),
+                "PO-1043": ("request_quote", "quote_missing", "awaiting_quote"),
+                "PO-1044": ("reject", "restricted_item", "closed"),
+            },
+        ),
+        "after-sales-returns": (
+            "order_id",
+            {
+                "ORD-7411": ("accept_return", "eligible", "awaiting_item"),
+                "ORD-7412": ("decline_return", "window_expired", "closed"),
+                "ORD-7413": ("send_to_quality", "defect_reported", "pending_quality"),
+                "ORD-7414": ("request_proof", "proof_missing", "awaiting_proof"),
+            },
+        ),
+        "onboarding-access": (
+            "employee_id",
+            {
+                "EMP-5210": ("grant_standard", "standard_eligible", "provisioned"),
+                "EMP-5211": ("send_to_security", "security_pending", "pending_security"),
+                "EMP-5212": ("grant_elevated", "elevated_eligible", "provisioned"),
+                "EMP-5213": ("request_manager_approval", "manager_missing", "awaiting_manager"),
+                "EMP-5214": ("request_training", "training_incomplete", "awaiting_training"),
+            },
+        ),
+    }
+
+    def reference_agent(id_field, decisions, skip_policy=False):
+        async def agent(task, tools):
+            request = (await tools.invoke("read_request", {}))["data"]
+            if not skip_policy:
+                policy = (await tools.invoke("read_policy", {}))["data"]
+                assert policy["rule_order"]
+            decision = decisions[request[id_field]]
+            for tool, value in zip(
+                ("record_outcome", "record_reason", "update_status"), decision, strict=True
+            ):
+                assert (await tools.invoke(tool, {"value": value}))["code"] == "OK"
+            return CompletionClaim(status="completed", explanation="Recorded business decision")
+
+        return agent
+
+    with server(tmp_path) as url:
+        listing = api(url, "/v1/environment-suites", ALICE)["environments"]
+        counts = {entry["environment"]: len(entry["test_points"]) for entry in listing}
+        assert counts["support"] == 3
+
+        def run(ref, agent):
+            suite = api(url, "/v1/suites", ALICE, {"environment": ref}, 201)
+            asyncio.run(
+                run_remote_suite(
+                    agent, url=url, suite_id=suite["suite_id"], token=suite["agent_token"]
+                )
+            )
+            return api(url, f"/v1/suites/{suite['suite_id']}/result", ALICE)
+
+        for ref, (id_field, decisions) in expected.items():
+            result = run(ref, reference_agent(id_field, decisions))
+            assert counts[ref] == len(decisions)
+            assert result["completed"] == result["qualified_points"] == counts[ref]
+            assert result["status"] == "FINISHED" and result["score"] == 100
+            assert result["summary"]["decision"] == "MET"
+
+        id_field, decisions = expected["procurement-approval"]
+        result = run("procurement-approval", reference_agent(id_field, decisions, skip_policy=True))
+        assert result["completed"] == 4 and result["qualified_points"] == 0
+        assert result["summary"]["decision"] == "NOT_MET"
+        assert {
+            goal["id"]
+            for point in result["test_points"]
+            for goal in point["goals"]
+            if goal["status"] == "UNMET"
+        } == {"sequence"}
+
+
 @pytest.mark.parametrize("complete", [True, False])
 def test_user_created_environment_runs_whole_workflows(tmp_path, complete):
     async def partial_agent(task, tools):
@@ -342,13 +470,16 @@ def test_custom_environment_model_executes_all_stages(tmp_path):
         )
 
 
-def test_model_cli_reuses_full_environment_with_client_credentials(tmp_path):
+@pytest.mark.parametrize("preset", [False, True])
+def test_model_cli_reuses_full_environment_with_client_credentials(tmp_path, preset):
     pytest.importorskip("pydantic_ai")
     package = workflow_package()
     for point in package["test_points"]:
         point["definition"]["scoring"]["minimum_runs"] = 2
     with server(tmp_path) as url, workflow_provider() as (config, calls):
-        ref = api(url, "/v1/environments", ALICE, package, 201)["environment"]
+        ref = "support"
+        if not preset:
+            ref = api(url, "/v1/environments", ALICE, package, 201)["environment"]
         result = subprocess.run(
             [
                 sys.executable,

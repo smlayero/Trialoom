@@ -58,8 +58,10 @@ def test_meeting_environment_metadata_and_all_points(tmp_path):
 
     with server(tmp_path) as url:
         listing = api(url, "/v1/environment-suites", ALICE)["environments"]
-        assert len(listing) == 1 and listing[0]["name"] == "会议环境测试"
-        assert [p["environment"] for p in listing[0]["test_points"]] == [c.scenario for c in cases]
+        meetings = [entry for entry in listing if entry["environment"] == "meetings"]
+        assert len(meetings) == 1 and meetings[0]["name"] == "会议环境测试"
+        assert [p["environment"] for p in meetings[0]["test_points"]] == [c.scenario for c in cases]
+        assert {entry["environment"] for entry in listing}.isdisjoint(c.scenario for c in cases)
         definition = api(url, "/v1/environment-suites/meetings", ALICE)
         assert len(definition["test_points"]) == 12
         api(url, "/v1/suites", ALICE, {"environment": "missing"}, 400)

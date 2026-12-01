@@ -5,6 +5,8 @@ import re
 import secrets
 import sqlite3
 from contextlib import closing
+from functools import cached_property
+from importlib.resources import files
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
@@ -12,6 +14,7 @@ from pydantic import Field
 
 from trialoom.contracts.models import StrictModel
 from trialoom.environment_catalog import (
+    MIN_SUITE_WORKFLOWS,
     Capabilities,
     Definition,
     EnvironmentDefinition,
@@ -40,7 +43,7 @@ MEETING_NAMES = {
 
 
 class SuiteStart(StrictModel):
-    environment: str = Field(pattern=r"^(meetings|(private|public):[a-f0-9]{64})$")
+    environment: str = Field(pattern=r"^([a-z][a-z0-9-]{0,63}|(private|public):[a-f0-9]{64})$")
     capabilities: Capabilities | None = None
     agent_name: str = Field(default="remote-agent", min_length=1, max_length=128)
     repeat: int = Field(default=1, ge=1, le=10)
@@ -80,7 +83,28 @@ class Suites:
                 "CREATE TABLE IF NOT EXISTS suites (owner TEXT, id TEXT PRIMARY KEY, body TEXT)"
             )
 
-    def preset(self) -> EnvironmentDefinition:
+    @cached_property
+    def presets(self) -> dict[str, EnvironmentDefinition]:
+        package = files("trialoom")
+        presets = {}
+        if set(MEETING_NAMES).issubset(self.service.shared):
+            presets["meetings"] = self.meeting_preset()
+        seed = package.joinpath("web", "dist", "seed.json")
+        presets["support"] = EnvironmentDefinition.model_validate_json(seed.read_bytes())
+        assets = package.joinpath("data", "environments")
+        for file in sorted(assets.iterdir(), key=lambda path: path.name):
+            if file.name.endswith(".json"):
+                ref = file.name.removesuffix(".json")
+                if ref in presets:
+                    raise ValueError(f"Duplicate built-in environment reference: {ref}")
+                presets[ref] = EnvironmentDefinition.model_validate_json(file.read_bytes())
+        for ref, preset in presets.items():
+            if len(preset.test_points) < MIN_SUITE_WORKFLOWS:
+                raise ValueError(f"Built-in environment {ref} must contain multiple workflows")
+            preset.check()
+        return presets
+
+    def meeting_preset(self) -> EnvironmentDefinition:
         return EnvironmentDefinition(
             name="会议环境测试",
             description="一次加载全部会议测试点，验证创建、改期、取消、权限、冲突及故障恢复能力。",
@@ -94,11 +118,14 @@ class Suites:
             ],
         )
 
-    def definition(self) -> dict[str, Any]:
-        return {**self.preset().info("meetings"), "visibility": "preset"}
-
     async def package(self, owner: str, ref: str) -> EnvironmentDefinition:
-        template = self.preset() if ref == "meetings" else await self.service.template(owner, ref)
+        from trialoom.remote import ApiError
+
+        if ref in self.presets:
+            return self.presets[ref]
+        if ":" not in ref:
+            raise ApiError(400, "Unknown environment suite")
+        template = await self.service.template(owner, ref)
         if isinstance(template, EnvironmentDefinition):
             return template
         return EnvironmentDefinition(
@@ -365,12 +392,23 @@ class Suites:
             if owner is None:
                 raise ApiError(403, "User credential required")
             if method == "GET" and path == "/v1/environment-suites":
-                return 200, {"environments": [self.definition()]}
-            if method == "GET" and path == "/v1/environment-suites/meetings":
-                return 200, {
-                    **self.definition(),
-                    "definition": self.preset().model_dump(mode="json"),
-                }
+                return 200, await self.service.list_templates(owner, suites_only=True)
+            ref = path.removeprefix("/v1/environment-suites/")
+            if method == "GET":
+                template: Definition | EnvironmentDefinition | None = self.presets.get(ref)
+                visibility = "preset"
+                if template is None and ref.startswith(("private:", "public:")):
+                    template = await self.service.template(owner, ref)
+                    visibility = ref.split(":", 1)[0]
+                if (
+                    isinstance(template, EnvironmentDefinition)
+                    and len(template.test_points) >= MIN_SUITE_WORKFLOWS
+                ):
+                    return 200, {
+                        **template.info(ref),
+                        "visibility": visibility,
+                        "definition": template.model_dump(mode="json"),
+                    }
             raise ApiError(404, "Unknown environment suite")
         if path == "/v1/suites":
             if owner is None:

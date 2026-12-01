@@ -53,7 +53,8 @@ $space = Invoke-RestMethod "$url/v1/spaces" -Method Post -Headers $owner -Conten
 
 | 操作 | 用户令牌接口 |
 | --- | --- |
-| 浏览内置模板和自己的模板 | GET /v1/environments |
+| 浏览可运行的整套环境 | GET /v1/environment-suites |
+| 浏览单点定义和自建模板 | GET /v1/environments |
 | 查看或复制完整定义 | GET /v1/environments/{引用} |
 | 保存新定义 | POST /v1/environments |
 | 按 agent 声明检查适用性 | POST /v1/environments/match |
@@ -67,13 +68,13 @@ $space = Invoke-RestMethod "$url/v1/spaces" -Method Post -Headers $owner -Conten
 ```powershell
 $env:TRIALOOM_USER_TOKEN = Read-Host 'Trialoom 用户令牌' -MaskInput
 # 设计自己的 JSON 后上传。--public 同时将该版本发布到公共库。
-$uploaded = uv run trialoom templates upload examples/environments/ticket-triage.json --public | ConvertFrom-Json
+$uploaded = uv run trialoom templates upload examples/environments/support-workflows.json --public | ConvertFrom-Json
 $ref = $uploaded.publication.environment
 uv run trialoom templates list --visibility public
 uv run trialoom templates show $ref
 ```
 
-仅上传时省略 --public；以后可运行 `trialoom templates publish <私有引用>`。其他用户可直接使用公共引用创建空间，也可通过 show 导出 JSON，编辑并 upload 为自己的版本。发布者可用 `trialoom templates withdraw <公共引用>` 撤下版本。撤下后新会话无法再按该公共引用启动，已经加载的测试和已复制的私有模板仍然可用。HTTP 发布与撤下分别使用 POST /v1/environments/{private-ref}/publish 和 POST /v1/environments/{public-ref}/withdraw，请求正文均为 {}。
+仅上传时省略 `--public`，以后可运行 `trialoom templates publish <私有引用>`。其他用户可使用公共引用创建整套测试，也可通过 `show` 导出 JSON，编辑并 `upload` 为自己的版本。旧单点模板可通过 `templates list --points` 或已知引用查找。发布者可用 `trialoom templates withdraw <公共引用>` 撤下版本。撤下后新会话无法再按该公共引用启动，已经加载的测试和已复制的私有模板仍然可用。HTTP 发布与撤下分别使用 POST /v1/environments/{private-ref}/publish 和 POST /v1/environments/{public-ref}/withdraw，请求正文均为 `{}`。
 
 ### 直接测试模型 API
 

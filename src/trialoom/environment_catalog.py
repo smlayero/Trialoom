@@ -18,6 +18,7 @@ from trialoom.scoring import Rubric
 
 Capability = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.-]{0,63}$")]
 Capabilities = Annotated[list[Capability], Field(max_length=64)]
+MIN_SUITE_WORKFLOWS = 2
 
 
 class Profile(StrictModel):

@@ -58,6 +58,54 @@ test('workbench uses the catalog capability summary and the highest per-flow sam
   assert.match(elements['#sample-plan'].textContent, /本次计划 1 轮.*仍差 10 轮/);
 });
 
+test('market searches and loads a whole environment and keeps private points below the catalog', async () => {
+  const template = JSON.parse(read('examples/environments/support-workflows.json'));
+  const elements = {
+    '#main': {}, '#environment-cards': {}, '#single-points': {}, '#details-content': {},
+    '#details-dialog': { showModal() {} },
+  };
+  const replies = {
+    '/v1/spaces?limit=100': { spaces: [] }, '/v1/suites': { suites: [] },
+    '/v1/environment-suites/support': { definition: template },
+  };
+  const context = vm.createContext({
+    document: { querySelector: id => elements[id] || null },
+    location: { origin: 'http://127.0.0.1:7324' },
+    fetch: async path => {
+      assert.ok(replies[path], `unexpected request to ${path}`);
+      return { ok: true, json: async () => replies[path] };
+    },
+  });
+  vm.runInContext(source.slice(0, source.indexOf('document.addEventListener("click"')), context);
+  const state = vm.runInContext('state', context);
+  state.token = 'test';
+  const suite = context.packageInfo(template, 'support', { visibility: 'preset' });
+  replies['/v1/environment-suites'] = {
+    environments: [{ ...suite, engine: 'records' }],
+    single_points: [{ environment: 'private:example', visibility: 'private', name: '我的单点用例' }],
+  };
+  await context.refresh();
+  state.search = suite.test_points[1].name;
+  context.renderMarket();
+  assert.match(elements['#main'].innerHTML, /1<small>套可加载环境/);
+  assert.equal((elements['#environment-cards'].innerHTML.match(/<article /g) || []).length, 1);
+  assert.match(elements['#environment-cards'].innerHTML, /data-ref="support">加载整套/);
+  assert.equal(elements['#single-points'].hidden, true);
+
+  await context.detail('support');
+  assert.equal((elements['#details-content'].innerHTML.match(/<details>/g) || []).length, 3);
+  vm.runInContext('navigate = () => {}', context);
+  await context.selectEnvironment('support');
+  assert.equal(state.selected.definition.test_points.length, 3);
+
+  state.search = '';
+  state.filter = 'private';
+  context.renderCards();
+  assert.doesNotMatch(elements['#environment-cards'].innerHTML, /<article /);
+  assert.equal(elements['#single-points'].hidden, false);
+  assert.match(elements['#single-points'].innerHTML, /我的单点用例/);
+});
+
 test('guided editor adds, edits and removes a scored tool order condition', () => {
   const draft = JSON.parse(read('examples/environments/support-workflows.json'));
   const elements = {

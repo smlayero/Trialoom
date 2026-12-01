@@ -1,6 +1,6 @@
 const main = document.querySelector("#main");
 const state = {
-  token: "", page: "market", environments: [], environmentSuites: [], suites: [], spaces: [], selected: null,
+  token: "", page: "market", environments: [], singlePoints: [], suites: [], spaces: [], selected: null,
   filter: "all", search: "", checked: new Set(), draft: null, editorMode: "guided", choosing: false, activePoint: 0,
   report: null, summary: null, reportSpaceIds: [], batch: null, session: 0, connection: null, modelCheck: null, submitting: false,
   model: { mode: "model", base_url: "", model: "", api_key: "", repeat: 3, max_requests: 8, agent_name: "", agent_driver: "dsh", capability_mode: "unknown", capabilities: "" },
@@ -112,31 +112,35 @@ function render() {
 }
 
 function renderMarket() {
-  const environments = marketEnvironments();
+  const environments = state.environments;
   main.innerHTML = heading("为下一次测试，选择一个环境", "复用已有场景，或把你的业务规则变成新的测试环境。",
     '<button class="button" data-action="refresh">↻ 刷新</button><button class="button primary" data-action="new">＋ 创建环境</button>') +
     `<div class="intro"><div><h2>在一个环境中，验证整套业务流程</h2><p>覆盖正常流程与异常分支，统一设置目标、运行和验收。</p></div><button class="button" data-action="sample">使用全流程示例 ↗</button></div>
-    <div class="stats"><div class="stat"><div class="stat-title">可用测试环境</div><div class="stat-value">${environments.length}<small>个可加载环境</small></div></div>
-    <div class="stat"><div class="stat-title">我的环境</div><div class="stat-value">${state.environments.filter(entry => entry.visibility === "private").length}<small>个私有版本</small></div></div>
+    <div class="stats"><div class="stat"><div class="stat-title">可用测试环境</div><div class="stat-value">${environments.length}<small>套可加载环境</small></div></div>
+    <div class="stat"><div class="stat-title">我的环境</div><div class="stat-value">${environments.filter(entry => entry.visibility === "private").length}<small>套私有环境</small></div></div>
     <div class="stat"><div class="stat-title">运行中</div><div class="stat-value">${activeTestCount()}<small>个测试任务</small></div></div></div>
-    <div class="toolbar"><div class="tabs" aria-label="环境分类">${[["all", "全部环境"], ["preset", "内置模板"], ["public", "公共环境"], ["private", "我的环境"]].map(([key, label]) => `<button data-filter="${key}" class="${state.filter === key ? "active" : ""}">${label}</button>`).join("")}</div><input class="search" id="market-search" aria-label="搜索环境" placeholder="搜索场景、领域或能力…" value="${e(state.search)}"></div><div id="environment-cards" class="cards"></div>`;
+    <div class="toolbar"><div class="tabs" aria-label="环境分类">${[["all", "全部环境"], ["preset", "内置模板"], ["public", "公共环境"], ["private", "我的环境"]].map(([key, label]) => `<button data-filter="${key}" class="${state.filter === key ? "active" : ""}">${label}</button>`).join("")}</div><input class="search" id="market-search" aria-label="搜索环境" placeholder="搜索环境、测试点或能力…" value="${e(state.search)}"></div><div id="environment-cards" class="cards"></div>
+    <section id="single-points" class="panel dialog-section" hidden></section>`;
   renderCards();
 }
 
 function renderCards() {
-  const list = marketEnvironments().filter(entry =>
-    (state.filter === "all" || entry.visibility === state.filter) &&
-    (json(entry) + displayName(entry)).toLowerCase().includes(state.search.toLowerCase()));
+  const query = state.search.trim().toLowerCase();
+  const matches = entry => (json(entry) + displayName(entry)).toLowerCase().includes(query);
+  const list = state.environments.filter(entry =>
+    (state.filter === "all" || entry.visibility === state.filter) && matches(entry));
   document.querySelector("#environment-cards").innerHTML = list.length ? list.map(entry =>
     `<article class="card"><div class="card-top"><span class="env-icon ${entry.engine === "records" ? "records" : ""}">${entry.engine === "records" ? "▧" : "▦"}</span><span class="badge">${visibilityNames[entry.visibility] || "模板"}</span></div>
-    <h3>${e(displayName(entry))}</h3><p class="card-task">${e(entry.task)}</p><div class="tags"><span class="tag">${entry.environment === "meetings" ? "会议管理" : entry.test_points ? "业务流程" : entry.engine === "records" ? "记录与分类" : "日历操作"}</span>${entry.test_points ? `<span class="tag">包含 ${entry.test_points.length} 条流程 / 测试点</span><span class="tag">整套加载</span>` : entry.required_capabilities.map(tag => `<span class="tag">${e(tag)}</span>`).join("")}</div>
-    <div class="card-bottom"><span class="ref mono" title="${e(entry.environment)}">${e(shortId(entry.environment))}</span><div class="card-actions"><button class="button quiet small" data-action="detail" data-ref="${e(entry.environment)}">详情</button><button class="button small" data-action="load" data-ref="${e(entry.environment)}">加载测试 →</button></div></div></article>`
-  ).join("") : '<div class="muted full">没有找到匹配的环境。可以调整搜索条件，或创建自己的模板。</div>';
-}
+    <h3>${e(displayName(entry))}</h3><p class="card-task">${e(entry.task)}</p><div class="tags"><span class="tag">${entry.test_points.length} 个测试点</span>${entry.required_capabilities.map(tag => `<span class="tag">${e(tag)}</span>`).join("")}</div>
+    <div class="card-bottom"><span class="ref mono" title="${e(entry.environment)}">${e(shortId(entry.environment))}</span><div class="card-actions"><button class="button quiet small" data-action="detail" data-ref="${e(entry.environment)}">详情</button><button class="button small" data-action="load" data-ref="${e(entry.environment)}">加载整套 →</button></div></div></article>`
+  ).join("") : '<div class="muted full">没有找到匹配的整套测试环境。</div>';
 
-function marketEnvironments() {
-  const grouped = new Set(state.environmentSuites.flatMap(suite => suite.test_points.map(point => point.environment)));
-  return [...state.environmentSuites, ...state.environments.filter(entry => entry.visibility !== "preset" || !grouped.has(entry.environment))];
+  const drafts = document.querySelector("#single-points");
+  const points = state.filter === "private" ? state.singlePoints.filter(matches) : [];
+  drafts.hidden = points.length === 0;
+  if (points.length) drafts.innerHTML = `<h3>单点用例</h3><p class="hint">可以独立试跑，也可以补充流程后作为一套环境使用。</p><div class="workflow-list">${points.map(point =>
+    `<div class="workflow-item"><strong>${e(displayName(point))}</strong><button class="button quiet small" data-action="detail" data-ref="${e(point.environment)}">详情</button><button class="button small" data-action="edit" data-ref="${e(point.environment)}">补充流程</button></div>`
+  ).join("")}</div>`;
 }
 
 function activeTestCount() {
@@ -145,23 +149,28 @@ function activeTestCount() {
 }
 
 async function refresh() {
-  const [environments, spaces, definitions, suites] = await Promise.all([
-    api("/v1/environments"), api("/v1/spaces?limit=100"), api("/v1/environment-suites"), api("/v1/suites"),
+  const [catalog, spaces, suites] = await Promise.all([
+    api("/v1/environment-suites"), api("/v1/spaces?limit=100"), api("/v1/suites"),
   ]);
-  state.environments = environments.environments;
-  state.environmentSuites = definitions.environments;
+  state.environments = catalog.environments;
+  state.singlePoints = catalog.single_points || [];
   state.suites = suites.suites;
   state.spaces = spaces.spaces;
   state.nextCursor = spaces.next_cursor;
 }
 
+async function loadDefinition(ref) {
+  const listed = state.environments.some(entry => entry.environment === ref && entry.test_points);
+  const saved = await api((listed ? "/v1/environment-suites/" : "/v1/environments/") + refPath(ref));
+  return listed ? saved.definition : saved;
+}
+
 async function selectEnvironment(ref) {
-  const preset = state.environmentSuites.some(entry => entry.environment === ref);
-  const stored = await api((preset ? "/v1/environment-suites/" : "/v1/environments/") + refPath(ref));
-  const raw = preset ? stored.definition : stored;
+  const raw = await loadDefinition(ref);
   const suite = Boolean(raw.test_points) || /^(private|public):/.test(ref);
   const definition = suite ? asPackage(raw) : raw;
-  const entry = marketEnvironments().find(item => item.environment === ref);
+  const entry = state.environments.find(item => item.environment === ref) ||
+    state.singlePoints.find(item => item.environment === ref);
   state.selected = { ref, definition, suite, info: suite ? packageInfo(definition, ref, entry) : entry };
   if (suite) state.model.repeat = Math.min(10, state.selected.info.minimum_runs);
   navigate("workbench");
@@ -175,14 +184,15 @@ function renderWorkbench() {
     return;
   }
   const definition = selected.suite ? selected.info : selected.definition;
+  const single = selected.suite && definition.test_points.length === 1;
   const mode = state.model.mode;
-  main.innerHTML += `<div class="two-col"><section class="panel"><div class="panel-title"><h2>接入测试对象</h2><span class="badge">${selected.suite ? "整套环境测试" : "独立测试空间"}</span></div>
+  main.innerHTML += `<div class="two-col"><section class="panel"><div class="panel-title"><h2>接入测试对象</h2><span class="badge">${single ? "单点用例" : selected.suite ? "整套环境测试" : "独立测试空间"}</span></div>
     <div class="tabs"><button data-mode="model" class="${mode === "model" ? "active" : ""}">模型 API</button><button data-mode="agent" class="${mode === "agent" ? "active" : ""}">自己的智能体</button></div>
     <form id="run-form"><div class="form-grid" style="margin-top:22px">
     ${mode === "model" ? `<label class="full">模型服务地址<input name="base_url" type="url" required placeholder="https://api.example.com/v1" value="${e(state.model.base_url)}"><span class="hint">填写 /chat/completions 之前的基础地址。</span></label>
     <label>模型 ID<input name="model" required placeholder="输入服务商的模型名称" value="${e(state.model.model)}"></label>
     <label>API 密钥<input name="api_key" type="password" required autocomplete="off" placeholder="仅用于本批运行" value="${e(state.model.api_key)}"></label>
-    <label>${selected.suite ? "整套重复次数" : "重复次数"}<input name="repeat" type="number" min="1" max="10" required value="${e(state.model.repeat)}"></label>
+    <label>${selected.suite && !single ? "整套重复次数" : "重复次数"}<input name="repeat" type="number" min="1" max="10" required value="${e(state.model.repeat)}"></label>
     <label>每次模型请求上限<input name="max_requests" type="number" min="1" max="32" required value="${e(state.model.max_requests)}"></label>` : ""}
     ${mode === "agent" && selected.suite ? `<label class="full">智能体接入方式<select name="agent_driver">${[["dsh", "DSH（WSL）"], ["mcp", "其他 MCP 智能体"], ["python", "自己的 Python 智能体"]].map(([value, label]) => `<option value="${value}" ${state.model.agent_driver === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>` : ""}
     <label class="full">运行标识<input name="agent_name" maxlength="128" placeholder="例如 support-agent-v1，用于同版本结果汇总" value="${e(state.model.agent_name)}"></label>
@@ -192,7 +202,7 @@ function renderWorkbench() {
     <div class="notice">${mode === "model" ? "模型密钥将发送到当前 Trialoom 服务，由该服务调用模型，仅保留在本次运行内存中。模型需支持工具调用。" : selected.suite ? "创建环境连接后，把连接信息交给自己的 agent，一次接入即可依次执行所有测试点。" : "创建空间后，把连接信息交给本机或远程运行的 agent。工具调用会在此空间执行，完成后提交声明。"} </div>
     ${mode === "model" ? `<div class="inline-actions"><button type="button" class="button" data-action="check-model">检测模型连接</button></div><p class="hint">检测会发起一次真实模型请求，验证工具调用，不创建测试空间。首次启动或配置变化时会先检测。</p><p id="model-check-result" role="status"></p>` : ""}
     <div id="run-error" class="form-error" role="alert"></div><div class="form-actions"><button type="button" class="button" data-action="market">更换环境</button><button class="button primary" type="submit" ${state.batch ? "disabled" : ""}>${mode === "model" ? "▷ 检查并开始测试" : "创建连接信息 →"}</button></div></form><div id="agent-connect"></div></section>
-    <aside class="panel">${selected.suite ? `<span class="badge">整套环境 · 全部流程</span><h2 class="selection-name">${e(definition.name)}</h2><p class="muted">${e(definition.task)}</p><div class="notice">已加载全部 ${definition.test_points.length} 条流程 / 测试点。同一流程中的多步操作共享业务状态，各流程从自己的初态开始，统一生成环境报告。</div><div class="point-list">${definition.test_points.map((point, index) => `<div><span class="point-number">${index + 1}</span>${e(point.name)}</div>`).join("")}</div><div class="inline-actions"><button class="button quiet small" data-action="detail" data-ref="${e(selected.ref)}">查看整套详情 ↗</button><button class="button quiet small" data-action="edit" data-ref="${e(selected.ref)}">复制并编辑整套环境 ↗</button></div>` :
+    <aside class="panel">${selected.suite ? `<span class="badge">${single ? "单点用例" : "整套环境 · 全部流程"}</span><h2 class="selection-name">${e(definition.name)}</h2><p class="muted">${e(definition.task)}</p><div class="notice">${single ? "已加载一条流程，可试跑或继续补充同一业务的其他分支。" : `已加载全部 ${definition.test_points.length} 个测试点。同一流程中的操作共享业务状态，各流程从自己的初态开始，统一生成环境报告。`}</div><div class="point-list">${definition.test_points.map((point, index) => `<div><span class="point-number">${index + 1}</span>${e(point.name)}</div>`).join("")}</div><div class="inline-actions"><button class="button quiet small" data-action="detail" data-ref="${e(selected.ref)}">查看详情 ↗</button><button class="button quiet small" data-action="edit" data-ref="${e(selected.ref)}">${single ? "补充流程" : "复制并编辑整套环境"} ↗</button></div>` :
     `<span class="badge">${e(definition.scenario.environment_id)}</span><h2 class="selection-name">${e(names[selected.ref] || definition.scenario.scenario_id)}</h2><p class="muted" style="font-size:12px">${e(definition.scenario.task)}</p><div class="kv"><span>测试时间</span><span class="mono">${e(definition.scenario.now)}</span><span>验收目标</span><span>${definition.scoring?.goals.length || definition.scenario.assertions.length} 项</span><span>最低样本</span><span>${definition.scoring?.minimum_runs || 1} 次</span><span>目标分数</span><span>${definition.scoring?.minimum_score ?? 100} / 100</span><span>达标比例</span><span>${Math.round((definition.scoring?.minimum_success_rate ?? 1) * 100)}%</span></div><div class="tools-list">${definition.required_capabilities.map(tag => `<span class="tag">${e(tag)}</span>`).join("")}</div><div class="dialog-section"><button class="button quiet small" data-action="edit" data-ref="${e(selected.ref)}">复制并编辑模板 ↗</button></div>`}</aside></div>`;
   renderCapabilityCheck();
   renderSamplePlan();
@@ -608,7 +618,7 @@ function packageInfo(definition, ref, entry) {
 }
 
 function startingChoices() {
-  const templates = marketEnvironments();
+  const templates = state.environments;
   const options = templates.map(item =>
     `<option value="${e(item.environment)}">${e(displayName(item))} · ${e(visibilityNames[item.visibility])}</option>`
   ).join("");
@@ -753,7 +763,7 @@ function guidedEditor(draft, point) {
     ${unused.length ? `<label>更多可验收的字段<select id="extra-condition">${unused.map(key => `<option value="${e(key)}">${e(fieldName(scenario, key))}</option>`).join("")}</select></label><button type="button" class="button small" data-action="add-condition">添加验收条件</button>` : ""}
     </section></div><div class="panel"><div id="editor-error" class="form-error" role="alert"></div>
     <div class="form-actions"><button type="button" class="button" data-action="preview-goals">预览评分</button>
-    <button type="submit" class="button primary">保存整套并配置测试 →</button></div></div></form>`;
+    <button type="submit" class="button primary">保存并配置测试 →</button></div></div></form>`;
 }
 
 function readGuided() {
@@ -899,6 +909,9 @@ function renderEditor() {
     return;
   }
   const draft = state.draft;
+  if (draft.test_points?.length === 1) {
+    main.innerHTML += '<div class="notice">当前只有一条流程。保存后可在「我的环境」中的「单点用例」试跑或补充其他业务分支。</div>';
+  }
   const formAvailable = Array.isArray(draft.test_points) && draft.test_points.length &&
     Array.isArray(draft.required_capabilities) && draft.test_points.every(point =>
       point && typeof point === "object" && typeof point.id === "string" &&
@@ -915,7 +928,7 @@ function renderEditor() {
     ${state.editorMode === "json" ? `<label>完整环境定义<textarea id="environment-json" class="code" rows="25" spellcheck="false">${e(json(draft))}</textarea></label>` :
     `<div class="form-grid"><label>环境名称<input id="environment-name" required maxlength="128" value="${e(draft.name)}"></label><label>环境能力标签（逗号分隔）<input id="environment-tags" value="${e(draft.required_capabilities.join(", "))}"></label><label class="full">整套环境说明<textarea id="environment-description" rows="2" required>${e(draft.description)}</textarea></label></div><div class="notice">环境包含 ${count} 条流程 / 测试点。每条流程可包含多个工具操作和验收目标，同一流程中的操作共享状态；各流程独立执行，统一生成整套报告。</div>`}</div>
     ${state.editorMode === "form" ? `<div class="workflow-layout"><aside class="panel workflow-nav"><div class="panel-title"><h2>业务流程</h2><span class="badge">${count} 条</span></div><div class="workflow-list">${draft.test_points.map((item, index) => `<button type="button" class="workflow-item ${index === state.activePoint ? "active" : ""}" data-action="select-flow" data-index="${index}"><span class="point-number">${index + 1}</span><span>${e(item.name || "未命名流程")}<small>${item.definition.scenario?.assertions?.length || 0} 项验收目标</small></span></button>`).join("")}</div><button type="button" class="button primary" data-action="add-flow">＋ 添加业务流程</button><p class="hint">按顺序覆盖正常路径、异常情况与业务边界。</p></aside><section><div class="panel"><div class="panel-title"><h2>编辑第 ${state.activePoint + 1} 条流程</h2><div class="inline-actions"><button type="button" class="button small" data-action="move-flow-up" ${state.activePoint ? "" : "disabled"}>上移</button><button type="button" class="button small" data-action="move-flow-down" ${state.activePoint < count - 1 ? "" : "disabled"}>下移</button><button type="button" class="button small" data-action="duplicate-flow">复制流程</button><button type="button" class="button small danger" data-action="remove-flow" ${count > 1 ? "" : "disabled"}>删除流程</button></div></div><div class="form-grid"><label>流程名称<input id="flow-name" required maxlength="128" value="${e(point.name)}"></label><label>流程 ID<input id="flow-id" required pattern="[a-z][a-z0-9_-]{0,63}" value="${e(point.id)}"></label></div></div>${renderPointEditor(point.definition)}</section></div>` : ""}
-    <div class="panel"><div id="editor-error" class="form-error" role="alert"></div><div class="form-actions"><button type="button" class="button" data-action="validate">校验整套环境</button><button type="button" class="button" data-action="export-draft">导出整套 JSON</button><button type="submit" class="button primary">保存整套并配置测试 →</button></div></div></form>`;
+    <div class="panel"><div id="editor-error" class="form-error" role="alert"></div><div class="form-actions"><button type="button" class="button" data-action="validate">校验配置</button><button type="button" class="button" data-action="export-draft">导出 JSON</button><button type="submit" class="button primary">保存并配置测试 →</button></div></div></form>`;
 }
 
 function renderPointEditor(draft) {
@@ -997,9 +1010,7 @@ async function newDraft(blank = false) {
 }
 
 async function edit(ref) {
-  const preset = state.environmentSuites.some(entry => entry.environment === ref);
-  const stored = await api((preset ? "/v1/environment-suites/" : "/v1/environments/") + refPath(ref));
-  state.draft = asPackage(preset ? stored.definition : stored);
+  state.draft = asPackage(await loadDefinition(ref));
   state.activePoint = 0;
   state.editorMode = "guided";
   state.choosing = false;
@@ -1049,7 +1060,7 @@ async function validateDraft(save) {
       const stored = await api("/v1/environments", draft);
       await refresh();
       await selectEnvironment(stored.environment);
-      toast("环境已保存，可开始配置测试");
+      toast(draft.test_points.length === 1 ? "单点用例已保存，可配置试跑" : "环境已保存，可开始配置测试");
     } else toast("配置校验通过");
   } catch (failure) {
     error.textContent = failure instanceof SyntaxError ? "JSON 格式有误 · " + failure.message : failure.message;
@@ -1067,23 +1078,23 @@ function download(name, data) {
 }
 
 async function detail(ref) {
-  const suite = marketEnvironments().find(entry => entry.environment === ref && entry.test_points);
+  const suite = state.environments.find(entry => entry.environment === ref);
   if (suite) {
     const content = document.querySelector("#details-content");
     content.innerHTML = `<div class="dialog-head"><h2 id="details-title">${e(suite.name)}</h2><button class="icon-button close-dialog" aria-label="关闭">×</button></div><span class="badge">${visibilityNames[suite.visibility] || "环境"} · ${suite.test_points.length} 条流程 / 测试点</span><p class="muted" style="margin-top:16px">${e(suite.task)}</p><div class="notice">一次加载整套业务流程。每条流程中的多步操作共享状态，各流程独立验收，结果归于同一份环境报告。</div><h3>全部流程与测试点</h3><ol class="suite-points">${suite.test_points.map(point => `<li><details><summary>${e(point.name)}<span class="hint">${point.goal_count} 项验收条件</span></summary><p>${e(point.task)}</p><div class="hint">预期声明：${e(point.expected_claim)} · 最低 ${point.minimum_runs || 1} 次 · 分数门槛 ${point.minimum_score ?? 100}</div></details></li>`).join("")}</ol><div class="dialog-section"><div class="inline-actions"><button class="button" data-action="edit" data-ref="${e(ref)}">复制并编辑整套环境</button>${suite.visibility === "private" ? `<button class="button" data-action="publish" data-ref="${e(ref)}">发布整套到公共库</button>` : ""}${suite.can_withdraw ? `<button class="button danger" data-action="withdraw" data-ref="${e(ref)}">撤下整套环境</button>` : ""}</div><p class="hint">发布会公开当前服务内的整套定义，包括各流程初始数据、工具和验收条件。</p></div><div class="dialog-actions"><button class="button primary" data-action="load" data-ref="${e(ref)}">加载全部 ${suite.test_points.length} 条流程 / 测试点 →</button></div>`;
     document.querySelector("#details-dialog").showModal();
     return;
   }
-  const definition = await api("/v1/environments/" + refPath(ref));
-  const entry = state.environments.find(item => item.environment === ref);
+  const raw = await api("/v1/environments/" + refPath(ref));
+  const definition = raw.test_points?.[0].definition || raw;
+  const entry = state.singlePoints.find(item => item.environment === ref);
   const content = document.querySelector("#details-content");
   const goals = definition.scoring?.goals;
-  content.innerHTML = `<div class="dialog-head"><h2 id="details-title">${e(displayName(entry))}</h2><button class="icon-button close-dialog" aria-label="关闭">×</button></div><span class="badge">${visibilityNames[entry.visibility]}</span><p class="muted" style="margin-top:16px">${e(definition.scenario.task)}</p>
+  content.innerHTML = `<div class="dialog-head"><h2 id="details-title">${e(entry ? displayName(entry) : raw.name || definition.scenario.scenario_id)}</h2><button class="icon-button close-dialog" aria-label="关闭">×</button></div><span class="badge">单点用例</span><p class="muted" style="margin-top:16px">${e(definition.scenario.task)}</p>
     <div class="dialog-section"><h3>验收要求</h3><div class="kv"><span>最低样本</span><span>${definition.scoring?.minimum_runs || 1} 次</span><span>最低分数</span><span>${definition.scoring?.minimum_score ?? 100}</span><span>目标数量</span><span>${goals?.length || definition.scenario.assertions.length} 项</span></div><div class="tools-list">${goals?.map(goal => `<span class="tag">${e(goal.name)}${goal.critical ? " · 关键项" : ""}</span>`).join("") || '<span class="muted">按状态断言逐项检查</span>'}</div></div>
-    <div class="dialog-section"><h3>模板操作</h3><p>发布后，当前服务的其他用户可读取完整模板定义，包括初始数据和验收条件。</p><div class="inline-actions" style="margin-top:13px"><button class="button" data-action="edit" data-ref="${e(ref)}">复制并编辑</button>
-    ${entry.visibility === "private" ? `<button class="button" data-action="publish" data-ref="${e(ref)}">发布到公共库</button>` : ""}
-    ${entry.can_withdraw ? `<button class="button danger" data-action="withdraw" data-ref="${e(ref)}">撤下此版本</button>` : ""}
-    <button class="button primary" data-action="load" data-ref="${e(ref)}">加载测试 →</button></div></div>`;
+    <div class="dialog-actions"><button class="button" data-action="edit" data-ref="${e(ref)}">补充流程</button>
+    ${entry?.can_withdraw ? `<button class="button danger" data-action="withdraw" data-ref="${e(ref)}">撤下此版本</button>` : ""}
+    <button class="button primary" data-action="load" data-ref="${e(ref)}">试跑单点 →</button></div>`;
   document.querySelector("#details-dialog").showModal();
 }
 
@@ -1283,7 +1294,7 @@ function resetSession() {
   state.token = "";
   state.model.api_key = "";
   state.environments = [];
-  state.environmentSuites = [];
+  state.singlePoints = [];
   state.suites = [];
   state.spaces = [];
   state.selected = null;

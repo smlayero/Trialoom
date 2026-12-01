@@ -247,6 +247,7 @@ def main() -> int:
     tpl = templates.add_subparsers(dest="operation", required=True)
     listing = tpl.add_parser("list")
     listing.add_argument("--visibility", choices=("public", "private", "preset"))
+    listing.add_argument("--points", action="store_true", help="List standalone test points")
     upload = tpl.add_parser("upload")
     upload.add_argument("file", type=Path)
     upload.add_argument(
@@ -265,7 +266,7 @@ def main() -> int:
     model.add_argument("--capability", action="append")
     model.add_argument("--repeat", type=int, default=1)
     model.add_argument("--max-requests", type=int, default=8)
-    server = commands.add_parser("serve", help="Serve calendar tests for external agents")
+    server = commands.add_parser("serve", help="Serve test environments for external agents")
     server.add_argument("--users", type=Path, help="JSON object mapping user names to bearer keys")
     server.add_argument("--root", type=Path, default=Path("runs/remote"))
     server.add_argument("--port", type=int, default=8765)
@@ -386,6 +387,7 @@ def main() -> int:
 def _templates(args: argparse.Namespace) -> int:
     from urllib.parse import quote
 
+    from trialoom.environment_catalog import MIN_SUITE_WORKFLOWS
     from trialoom.integrations.remote import RemoteHTTP
 
     key = os.environ.get("TRIALOOM_USER_TOKEN", "").strip()
@@ -393,12 +395,19 @@ def _templates(args: argparse.Namespace) -> int:
         raise ValueError("Set TRIALOOM_USER_TOKEN in the client environment")
     host = RemoteHTTP(args.url, key)
     route = "v1/environments"
+    data: dict[str, object]
     if args.operation == "list":
-        data = host.request(route)
-        if args.visibility:
-            data["environments"] = [
-                item for item in data["environments"] if item["visibility"] == args.visibility
+        if args.points:
+            items = [
+                item
+                for item in host.request(route)["environments"]
+                if len(item.get("test_points", [])) < MIN_SUITE_WORKFLOWS
             ]
+        else:
+            items = host.request("v1/environment-suites")["environments"]
+        if args.visibility:
+            items = [item for item in items if item["visibility"] == args.visibility]
+        data = {"test_points" if args.points else "environments": items}
     elif args.operation == "upload":
         data = host.request(route, json.loads(args.file.read_text(encoding="utf-8-sig")))
         if args.public:

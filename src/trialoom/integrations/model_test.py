@@ -85,12 +85,7 @@ async def model_test(args: argparse.Namespace) -> int:
                 if args.capability is not None:
                     payload["capabilities"] = args.capability
                 try:
-                    definition = await asyncio.to_thread(
-                        host.request,
-                        "v1/environment-suites/meetings"
-                        if ref == "meetings"
-                        else f"v1/environments/{ref}",
-                    )
+                    definition = await asyncio.to_thread(host.request, f"v1/environments/{ref}")
                     if "test_points" in definition:
                         suite = await asyncio.to_thread(host.request, "v1/suites", payload)
                         suite_id = row["suite_id"] = suite["suite_id"]

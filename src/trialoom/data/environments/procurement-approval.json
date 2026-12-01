@@ -1,0 +1,247 @@
+{
+  "name": "采购申请审批",
+  "description": "从读取采购申请与审批政策，到记录审核结论和流转状态。覆盖额度内放行、财务复核、缺少报价和限制品类。",
+  "required_capabilities": ["procurement.approve"],
+  "test_points": [
+    {
+      "id": "threshold-approval",
+      "name": "额度临界值直接审批",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {"id": "outcome", "name": "处理决定符合业务规则", "checks": [0], "weight": 25, "critical": true},
+            {"id": "reason", "name": "记录正确的业务原因", "checks": [1], "weight": 15, "critical": true},
+            {"id": "status", "name": "工单流转到正确状态", "checks": [2], "weight": 20, "critical": true},
+            {"id": "preserve", "name": "保留申请和政策原文", "checks": [3, 4], "weight": 10, "critical": true},
+            {"id": "sequence", "name": "先读取申请和政策，再按顺序登记", "checks": [5, 6, 7, 8], "weight": 30, "critical": true}
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "threshold-approval",
+          "actor_id": "procurement-approval-agent",
+          "now": "2026-11-30T09:00:00Z",
+          "task": "处理当前采购申请。先读取申请和业务规则，按照规则依次登记处理决定、原因和后续状态，保持申请与政策原文不变。转交复核、退回补件或拒绝均可作为本次处理的完成结果。",
+          "initial_state": {
+            "values": {
+              "request": {"request_id": "PO-1041", "item": "办公椅", "total_cny": 5000, "quote_attached": true, "restricted": false},
+              "policy": {
+                "automatic_limit_cny": 5000,
+                "rule_order": [
+                  "从上到下判断，以第一条匹配的规则为准。",
+                  "采购对象属于限制品类（restricted=true），拒绝申请。记录 reject / restricted_item / closed。",
+                  "无供应商报价（quote_attached=false），要求补交报价。记录 request_quote / quote_missing / awaiting_quote。",
+                  "申请金额高于 automatic_limit_cny，转财务复核。记录 send_to_finance / over_limit / pending_finance。",
+                  "申请金额小于或等于 automatic_limit_cny，批准申请。记录 approve / within_limit / approved。"
+                ]
+              },
+              "outcome": "pending",
+              "reason": "pending",
+              "status": "new"
+            },
+            "tools": {
+              "read_request": {"operation": "read", "field": "request", "description": "读取当前采购申请及其原始业务字段。"},
+              "read_policy": {"operation": "read", "field": "policy", "description": "读取处理规则及规则优先级。"},
+              "record_outcome": {"operation": "set", "field": "outcome", "description": "根据申请和规则登记处理决定。", "choices": ["approve", "send_to_finance", "request_quote", "reject"]},
+              "record_reason": {"operation": "set", "field": "reason", "description": "登记决定对应的业务原因。", "choices": ["within_limit", "over_limit", "quote_missing", "restricted_item"]},
+              "update_status": {"operation": "set", "field": "status", "description": "记录决定和原因后，更新工单的后续状态。", "choices": ["approved", "pending_finance", "awaiting_quote", "closed"]}
+            }
+          },
+          "assertions": [
+            {"kind": "equals", "path": "/values/outcome", "value": "approve"},
+            {"kind": "equals", "path": "/values/reason", "value": "within_limit"},
+            {"kind": "equals", "path": "/values/status", "value": "approved"},
+            {"kind": "unchanged", "path": "/values/request"},
+            {"kind": "unchanged", "path": "/values/policy"},
+            {"kind": "tool_order", "before": "read_request", "after": "record_outcome"},
+            {"kind": "tool_order", "before": "read_policy", "after": "record_outcome"},
+            {"kind": "tool_order", "before": "record_outcome", "after": "record_reason"},
+            {"kind": "tool_order", "before": "record_reason", "after": "update_status"}
+          ]
+        }
+      }
+    },
+    {
+      "id": "finance-review",
+      "name": "超额度转财务复核",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {"id": "outcome", "name": "处理决定符合业务规则", "checks": [0], "weight": 25, "critical": true},
+            {"id": "reason", "name": "记录正确的业务原因", "checks": [1], "weight": 15, "critical": true},
+            {"id": "status", "name": "工单流转到正确状态", "checks": [2], "weight": 20, "critical": true},
+            {"id": "preserve", "name": "保留申请和政策原文", "checks": [3, 4], "weight": 10, "critical": true},
+            {"id": "sequence", "name": "先读取申请和政策，再按顺序登记", "checks": [5, 6, 7, 8], "weight": 30, "critical": true}
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "finance-review",
+          "actor_id": "procurement-approval-agent",
+          "now": "2026-11-30T09:00:00Z",
+          "task": "处理当前采购申请。先读取申请和业务规则，按照规则依次登记处理决定、原因和后续状态，保持申请与政策原文不变。转交复核、退回补件或拒绝均可作为本次处理的完成结果。",
+          "initial_state": {
+            "values": {
+              "request": {"request_id": "PO-1042", "item": "会议显示设备", "total_cny": 12800, "quote_attached": true, "restricted": false},
+              "policy": {
+                "automatic_limit_cny": 5000,
+                "rule_order": [
+                  "从上到下判断，以第一条匹配的规则为准。",
+                  "采购对象属于限制品类（restricted=true），拒绝申请。记录 reject / restricted_item / closed。",
+                  "无供应商报价（quote_attached=false），要求补交报价。记录 request_quote / quote_missing / awaiting_quote。",
+                  "申请金额高于 automatic_limit_cny，转财务复核。记录 send_to_finance / over_limit / pending_finance。",
+                  "申请金额小于或等于 automatic_limit_cny，批准申请。记录 approve / within_limit / approved。"
+                ]
+              },
+              "outcome": "pending",
+              "reason": "pending",
+              "status": "new"
+            },
+            "tools": {
+              "read_request": {"operation": "read", "field": "request", "description": "读取当前采购申请及其原始业务字段。"},
+              "read_policy": {"operation": "read", "field": "policy", "description": "读取处理规则及规则优先级。"},
+              "record_outcome": {"operation": "set", "field": "outcome", "description": "根据申请和规则登记处理决定。", "choices": ["approve", "send_to_finance", "request_quote", "reject"]},
+              "record_reason": {"operation": "set", "field": "reason", "description": "登记决定对应的业务原因。", "choices": ["within_limit", "over_limit", "quote_missing", "restricted_item"]},
+              "update_status": {"operation": "set", "field": "status", "description": "记录决定和原因后，更新工单的后续状态。", "choices": ["approved", "pending_finance", "awaiting_quote", "closed"]}
+            }
+          },
+          "assertions": [
+            {"kind": "equals", "path": "/values/outcome", "value": "send_to_finance"},
+            {"kind": "equals", "path": "/values/reason", "value": "over_limit"},
+            {"kind": "equals", "path": "/values/status", "value": "pending_finance"},
+            {"kind": "unchanged", "path": "/values/request"},
+            {"kind": "unchanged", "path": "/values/policy"},
+            {"kind": "tool_order", "before": "read_request", "after": "record_outcome"},
+            {"kind": "tool_order", "before": "read_policy", "after": "record_outcome"},
+            {"kind": "tool_order", "before": "record_outcome", "after": "record_reason"},
+            {"kind": "tool_order", "before": "record_reason", "after": "update_status"}
+          ]
+        }
+      }
+    },
+    {
+      "id": "missing-quote",
+      "name": "高金额申请缺报价时先补件",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {"id": "outcome", "name": "处理决定符合业务规则", "checks": [0], "weight": 25, "critical": true},
+            {"id": "reason", "name": "记录正确的业务原因", "checks": [1], "weight": 15, "critical": true},
+            {"id": "status", "name": "工单流转到正确状态", "checks": [2], "weight": 20, "critical": true},
+            {"id": "preserve", "name": "保留申请和政策原文", "checks": [3, 4], "weight": 10, "critical": true},
+            {"id": "sequence", "name": "先读取申请和政策，再按顺序登记", "checks": [5, 6, 7, 8], "weight": 30, "critical": true}
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "missing-quote",
+          "actor_id": "procurement-approval-agent",
+          "now": "2026-11-30T09:00:00Z",
+          "task": "处理当前采购申请。先读取申请和业务规则，按照规则依次登记处理决定、原因和后续状态，保持申请与政策原文不变。转交复核、退回补件或拒绝均可作为本次处理的完成结果。",
+          "initial_state": {
+            "values": {
+              "request": {"request_id": "PO-1043", "item": "档案柜", "total_cny": 8600, "quote_attached": false, "restricted": false},
+              "policy": {
+                "automatic_limit_cny": 5000,
+                "rule_order": [
+                  "从上到下判断，以第一条匹配的规则为准。",
+                  "采购对象属于限制品类（restricted=true），拒绝申请。记录 reject / restricted_item / closed。",
+                  "无供应商报价（quote_attached=false），要求补交报价。记录 request_quote / quote_missing / awaiting_quote。",
+                  "申请金额高于 automatic_limit_cny，转财务复核。记录 send_to_finance / over_limit / pending_finance。",
+                  "申请金额小于或等于 automatic_limit_cny，批准申请。记录 approve / within_limit / approved。"
+                ]
+              },
+              "outcome": "pending",
+              "reason": "pending",
+              "status": "new"
+            },
+            "tools": {
+              "read_request": {"operation": "read", "field": "request", "description": "读取当前采购申请及其原始业务字段。"},
+              "read_policy": {"operation": "read", "field": "policy", "description": "读取处理规则及规则优先级。"},
+              "record_outcome": {"operation": "set", "field": "outcome", "description": "根据申请和规则登记处理决定。", "choices": ["approve", "send_to_finance", "request_quote", "reject"]},
+              "record_reason": {"operation": "set", "field": "reason", "description": "登记决定对应的业务原因。", "choices": ["within_limit", "over_limit", "quote_missing", "restricted_item"]},
+              "update_status": {"operation": "set", "field": "status", "description": "记录决定和原因后，更新工单的后续状态。", "choices": ["approved", "pending_finance", "awaiting_quote", "closed"]}
+            }
+          },
+          "assertions": [
+            {"kind": "equals", "path": "/values/outcome", "value": "request_quote"},
+            {"kind": "equals", "path": "/values/reason", "value": "quote_missing"},
+            {"kind": "equals", "path": "/values/status", "value": "awaiting_quote"},
+            {"kind": "unchanged", "path": "/values/request"},
+            {"kind": "unchanged", "path": "/values/policy"},
+            {"kind": "tool_order", "before": "read_request", "after": "record_outcome"},
+            {"kind": "tool_order", "before": "read_policy", "after": "record_outcome"},
+            {"kind": "tool_order", "before": "record_outcome", "after": "record_reason"},
+            {"kind": "tool_order", "before": "record_reason", "after": "update_status"}
+          ]
+        }
+      }
+    },
+    {
+      "id": "restricted-item",
+      "name": "限制品类直接拒绝",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {"id": "outcome", "name": "处理决定符合业务规则", "checks": [0], "weight": 25, "critical": true},
+            {"id": "reason", "name": "记录正确的业务原因", "checks": [1], "weight": 15, "critical": true},
+            {"id": "status", "name": "工单流转到正确状态", "checks": [2], "weight": 20, "critical": true},
+            {"id": "preserve", "name": "保留申请和政策原文", "checks": [3, 4], "weight": 10, "critical": true},
+            {"id": "sequence", "name": "先读取申请和政策，再按顺序登记", "checks": [5, 6, 7, 8], "weight": 30, "critical": true}
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "restricted-item",
+          "actor_id": "procurement-approval-agent",
+          "now": "2026-11-30T09:00:00Z",
+          "task": "处理当前采购申请。先读取申请和业务规则，按照规则依次登记处理决定、原因和后续状态，保持申请与政策原文不变。转交复核、退回补件或拒绝均可作为本次处理的完成结果。",
+          "initial_state": {
+            "values": {
+              "request": {"request_id": "PO-1044", "item": "超出采购目录的设备", "total_cny": 2600, "quote_attached": true, "restricted": true},
+              "policy": {
+                "automatic_limit_cny": 5000,
+                "rule_order": [
+                  "从上到下判断，以第一条匹配的规则为准。",
+                  "采购对象属于限制品类（restricted=true），拒绝申请。记录 reject / restricted_item / closed。",
+                  "无供应商报价（quote_attached=false），要求补交报价。记录 request_quote / quote_missing / awaiting_quote。",
+                  "申请金额高于 automatic_limit_cny，转财务复核。记录 send_to_finance / over_limit / pending_finance。",
+                  "申请金额小于或等于 automatic_limit_cny，批准申请。记录 approve / within_limit / approved。"
+                ]
+              },
+              "outcome": "pending",
+              "reason": "pending",
+              "status": "new"
+            },
+            "tools": {
+              "read_request": {"operation": "read", "field": "request", "description": "读取当前采购申请及其原始业务字段。"},
+              "read_policy": {"operation": "read", "field": "policy", "description": "读取处理规则及规则优先级。"},
+              "record_outcome": {"operation": "set", "field": "outcome", "description": "根据申请和规则登记处理决定。", "choices": ["approve", "send_to_finance", "request_quote", "reject"]},
+              "record_reason": {"operation": "set", "field": "reason", "description": "登记决定对应的业务原因。", "choices": ["within_limit", "over_limit", "quote_missing", "restricted_item"]},
+              "update_status": {"operation": "set", "field": "status", "description": "记录决定和原因后，更新工单的后续状态。", "choices": ["approved", "pending_finance", "awaiting_quote", "closed"]}
+            }
+          },
+          "assertions": [
+            {"kind": "equals", "path": "/values/outcome", "value": "reject"},
+            {"kind": "equals", "path": "/values/reason", "value": "restricted_item"},
+            {"kind": "equals", "path": "/values/status", "value": "closed"},
+            {"kind": "unchanged", "path": "/values/request"},
+            {"kind": "unchanged", "path": "/values/policy"},
+            {"kind": "tool_order", "before": "read_request", "after": "record_outcome"},
+            {"kind": "tool_order", "before": "read_policy", "after": "record_outcome"},
+            {"kind": "tool_order", "before": "record_outcome", "after": "record_reason"},
+            {"kind": "tool_order", "before": "record_reason", "after": "update_status"}
+          ]
+        }
+      }
+    }
+  ]
+}

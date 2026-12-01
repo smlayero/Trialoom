@@ -18,6 +18,7 @@ from pydantic import Field, JsonValue, ValidationError
 from trialoom.contracts import Scenario
 from trialoom.contracts.models import StrictModel
 from trialoom.environment_catalog import (
+    MIN_SUITE_WORKFLOWS,
     Capabilities,
     Definition,
     EnvironmentDefinition,
@@ -440,28 +441,7 @@ class Service:
                 return 201 if created else 200, template.info(ref)
             if (path, method) in {("/v1/environments", "GET"), ("/v1/environments/match", "POST")}:
                 profile = Profile.model_validate(body) if method == "POST" else None
-                private = await asyncio.to_thread(self.library.entries, owner)
-                public = await asyncio.to_thread(self.library.published)
-                owned_public = await asyncio.to_thread(self.library.owned_publications, owner)
-                items = []
-                for ref, entry in (self.shared | private | public).items():
-                    info = entry.info(ref)
-                    info["visibility"] = (
-                        "public" if ref in public else "private" if ref in private else "preset"
-                    )
-                    if profile is not None:
-                        missing = sorted(
-                            set(
-                                entry.capabilities()
-                                if isinstance(entry, EnvironmentDefinition)
-                                else entry.required_capabilities
-                            )
-                            - set(profile.capabilities)
-                        )
-                        info.update(applicable=not missing, missing_capabilities=missing)
-                    info["can_withdraw"] = ref in owned_public
-                    items.append(info)
-                return 200, {"environments": items}
+                return 200, await self.list_templates(owner, profile)
             if method == "GET" and path.startswith("/v1/environments/"):
                 template = await self.template(owner, path.removeprefix("/v1/environments/"))
                 return 200, template.model_dump(mode="json")
@@ -567,6 +547,42 @@ class Service:
                 return 200, {"status": "ABORTED"}
             raise ApiError(405, "Method not allowed")
 
+    async def list_templates(
+        self, owner: str, profile: Profile | None = None, *, suites_only: bool = False
+    ) -> dict[str, Any]:
+        private = await asyncio.to_thread(self.library.entries, owner)
+        public = await asyncio.to_thread(self.library.published)
+        owned_public = await asyncio.to_thread(self.library.owned_publications, owner)
+        presets = self.suites.presets if suites_only else self.shared
+        items = []
+        single_points = []
+        for ref, entry in (presets | private | public).items():
+            info = entry.info(ref)
+            info["visibility"] = (
+                "public" if ref in public else "private" if ref in private else "preset"
+            )
+            info["can_withdraw"] = ref in owned_public
+            if profile is not None:
+                capabilities = (
+                    entry.capabilities()
+                    if isinstance(entry, EnvironmentDefinition)
+                    else entry.required_capabilities
+                )
+                missing = sorted(set(capabilities) - set(profile.capabilities))
+                info.update(applicable=not missing, missing_capabilities=missing)
+            if suites_only and (
+                not isinstance(entry, EnvironmentDefinition)
+                or len(entry.test_points) < MIN_SUITE_WORKFLOWS
+            ):
+                if ref in private or ref in owned_public:
+                    single_points.append(info)
+                continue
+            items.append(info)
+        result = {"environments": items}
+        if suites_only:
+            result["single_points"] = single_points
+        return result
+
     async def definition(self, owner: str, ref: str) -> Definition:
         template = await self.template(owner, ref)
         if isinstance(template, EnvironmentDefinition):
@@ -579,7 +595,7 @@ class Service:
             if ref not in shared:
                 raise ApiError(404, "Unknown publication")
             return shared[ref]
-        template: Template | None = self.shared.get(ref)
+        template: Template | None = self.shared.get(ref) or self.suites.presets.get(ref)
         if template is None:
             template = (await asyncio.to_thread(self.library.entries, owner, ref)).get(ref)
         if template is None:
