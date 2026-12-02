@@ -59,7 +59,9 @@ async def test_downloaded_handbook_example_imports_and_runs_via_suite_bridge(tmp
 
     with server(tmp_path) as url:
         handbook = await asyncio.to_thread(download, url)
-        example = handbook.split("~~~json\n", 1)[1].split("\n~~~", 1)[0]
+        lines = handbook.splitlines()
+        start = lines.index("~~~json") + 1
+        example = "\n".join(lines[start : lines.index("~~~", start)])
         source = tmp_path / "my-environment.json"
         source.write_text(example, encoding="utf-8")
         checked = cli("templates", "validate", str(source))

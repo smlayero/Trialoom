@@ -79,6 +79,8 @@ uv run trialoom assess --space SPACE_1 --space SPACE_2 --space SPACE_3 --format 
 
 assess 退出码为 MET=0、NOT_MET=1、INSUFFICIENT_EVIDENCE=3。model-test 根据业务结论使用相同退出码，执行或连接错误返回 2，并在 JSON 中保留业务结论及已处理次数。其输出还包括每次的 score、qualified 和整体 business_assessment。
 
+`model-test` 的 `coverage` 按所选环境和轮次统计完整执行（executed）、能力不匹配（skipped）、执行出错（errors）和未开始（not_started）。只有全部选择均执行完毕才返回 `complete=true`。部分通过、其余跳过时，整批为 `INSUFFICIENT_EVIDENCE`，退出码为 3。执行错误时顶层 `status` 为 `ERROR`，退出码为 2。已有证据确定不达标时，业务结论仍保留 `NOT_MET`。
+
 这些结论适用于所选模板、所选运行与作者设定的门槛。minimum_runs 是用户的样本量要求。验收结果的业务覆盖程度取决于模板中的目标、测试数据和故障设定。
 
 ## 整套环境报告

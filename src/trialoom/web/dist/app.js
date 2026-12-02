@@ -3,6 +3,7 @@ const modelDefaults = () => ({ mode: "model", base_url: "", model: "", api_key: 
 const state = {
   account: null, localLogin: false, restoringAccount: true, authPending: false, members: null,
   page: "market", environments: [], singlePoints: [], suites: [], spaces: [], selected: null,
+  historyPages: 1, historyRequest: null, nextCursor: null,
   filter: "all", search: "", checked: new Set(), draft: null, editorMode: "guided", choosing: false, activePoint: 0,
   report: null, summary: null, reportSpaceIds: [], batch: null, session: 0, connection: null, modelCheck: null, submitting: false,
   model: modelDefaults(),
@@ -163,19 +164,40 @@ function renderCards() {
 }
 
 function activeTestCount() {
-  const children = new Set(state.suites.flatMap(suite => suite.test_points.map(point => point.space_id)));
+  const children = new Set(state.suites.flatMap(suite => suite.space_ids));
   return state.suites.filter(suite => suite.status === "RUNNING").length + state.spaces.filter(space => space.status === "RUNNING" && !children.has(space.space_id)).length;
 }
 
+async function refreshHistory(pages = state.historyPages) {
+  const request = {};
+  state.historyRequest = request;
+  async function loadSpaces() {
+    const rows = [];
+    let cursor = null;
+    for (let i = 0; i < pages; i++) {
+      const page = await api("/v1/spaces?limit=100" + (cursor ? "&after=" + cursor : ""));
+      rows.push(...page.spaces);
+      cursor = page.next_cursor;
+      if (!cursor || state.historyRequest !== request) break;
+    }
+    return { rows, cursor };
+  }
+  try {
+    const [spaces, suites] = await Promise.all([loadSpaces(), api("/v1/suites/history")]);
+    if (state.historyRequest !== request) return;
+    state.suites = suites.suites;
+    state.spaces = spaces.rows;
+    state.nextCursor = spaces.cursor;
+    state.historyPages = pages;
+  } finally {
+    if (state.historyRequest === request) state.historyRequest = null;
+  }
+}
+
 async function refresh() {
-  const [catalog, spaces, suites] = await Promise.all([
-    api("/v1/environment-suites"), api("/v1/spaces?limit=100"), api("/v1/suites"),
-  ]);
+  const [catalog] = await Promise.all([api("/v1/environment-suites"), refreshHistory()]);
   state.environments = catalog.environments;
   state.singlePoints = catalog.single_points || [];
-  state.suites = suites.suites;
-  state.spaces = spaces.spaces;
-  state.nextCursor = spaces.next_cursor;
 }
 
 async function loadDefinition(ref) {
@@ -464,10 +486,9 @@ async function submitSuite(form, selected, agentName) {
     navigate("spaces");
     let report;
     do {
-      report = await api(`/v1/suites/${test.suite_id}/result`);
-      const index = state.suites.findIndex(item => item.suite_id === test.suite_id);
-      if (index >= 0) state.suites[index] = report;
-      if (state.page === "spaces") renderSpaces();
+      const history = await api("/v1/suites/history");
+      report = history.suites.find(row => row.suite_id === test.suite_id);
+      if (!report) throw new Error("未找到本次测试记录，请刷新运行记录");
       if (report.status === "RUNNING") await sleep(1100);
     } while (report.status === "RUNNING" && session === state.session);
     if (session === state.session) await showSuiteReport(test.suite_id);
@@ -479,7 +500,7 @@ async function submitSuite(form, selected, agentName) {
 }
 
 function renderSpaces() {
-  const children = new Set(state.suites.flatMap(suite => suite.test_points.map(point => point.space_id).filter(Boolean)));
+  const children = new Set(state.suites.flatMap(suite => suite.space_ids));
   const rows = state.spaces.filter(row => !children.has(row.space_id));
   document.querySelector("#active-count").textContent = rows.filter(row => row.status === "RUNNING").length + state.suites.filter(suite => suite.status === "RUNNING").length || "";
   main.innerHTML = heading("查看每一次运行", "跟踪独立空间中的工具调用，保留成功与失败的完整验收记录。",
@@ -494,7 +515,7 @@ function renderSpaces() {
 
 function renderSuiteHistory() {
   if (!state.suites.length) return "";
-  return `<section class="panel"><div class="panel-title"><h2>环境测试</h2><small>每套环境集中展示全部测试点</small></div><div class="table-wrap"><table><thead><tr><th>环境</th><th>运行标识</th><th>测试点进度</th><th>业务结论</th><th>操作</th></tr></thead><tbody>${state.suites.map(suite => `<tr><td><strong>${e(suite.name)}</strong><div class="mono hint">${e(shortId(suite.suite_id))}</div></td><td>${e(suite.agent_name)}</td><td>${suite.completed} / ${suite.planned}<div class="hint">${e(statusNames[suite.status] || (suite.status === "FINISHED" ? "已完成" : suite.status === "CANCELLED" ? "已取消" : suite.status))}</div></td><td>${badge(suite.summary.decision)}</td><td><button class="button small" data-action="suite-report" data-id="${suite.suite_id}">查看整套报告 ↗</button>${suite.status === "RUNNING" ? ` <button class="button small danger" data-action="suite-cancel" data-id="${suite.suite_id}">取消整套测试</button>` : ""}</td></tr>`).join("")}</tbody></table></div></section>`;
+  return `<section class="panel"><div class="panel-title"><h2>环境测试</h2><small>每套环境集中展示全部测试点</small></div><div class="table-wrap"><table><thead><tr><th>环境</th><th>运行标识</th><th>测试点进度</th><th>业务结论</th><th>操作</th></tr></thead><tbody>${state.suites.map(suite => `<tr><td><strong>${e(suite.name)}</strong><div class="mono hint">${e(shortId(suite.suite_id))}</div></td><td>${e(suite.agent_name)}</td><td>${suite.completed} / ${suite.planned}<div class="hint">${e(statusNames[suite.status] || (suite.status === "FINISHED" ? "已完成" : suite.status === "CANCELLED" ? "已取消" : suite.status))}</div></td><td>${badge(suite.decision || "RUNNING")}</td><td><button class="button small" data-action="suite-report" data-id="${suite.suite_id}">查看整套报告 ↗</button>${suite.status === "RUNNING" ? ` <button class="button small danger" data-action="suite-cancel" data-id="${suite.suite_id}">取消整套测试</button>` : ""}</td></tr>`).join("")}</tbody></table></div></section>`;
 }
 
 async function showSuiteReport(sid) {
@@ -509,6 +530,7 @@ function renderSuiteReport(suite) {
   const decision = suite.summary.decision;
   const color = decision === "MET" ? "" : decision === "NOT_MET" ? "red" : "amber";
   main.innerHTML = heading(e(suite.name) + "报告", "查看整套环境的流程覆盖、各项目标和业务验收结论。", '<button class="button" data-action="spaces">返回运行记录</button>') +
+    (suite.stop_reason === "IDLE_TIMEOUT" ? '<p class="notice">等待智能体领取流程超时，本次测试已中断，名额已释放。下表保留了已执行的证据。</p>' : "") +
     `<div class="result-banner ${color}"><div><h2>${decisionNames[decision]}</h2><p>已完成 ${suite.completed} / ${suite.planned} 个测试点，${suite.qualified_points} 项达到要求。未完成全部测试点时不会判定整套达标。</p></div></div>
     <div class="stats"><div class="stat"><div class="stat-title">整套目标得分 · 未测计 0 分</div><div class="stat-value">${suite.score}<small>/ 100</small></div></div><div class="stat"><div class="stat-title">测试点完成</div><div class="stat-value">${suite.completed}<small>/ ${suite.planned}</small></div></div><div class="stat"><div class="stat-title">测试对象</div><strong>${e(suite.agent_name)}</strong><div class="hint">${e(statusNames[suite.status] || (suite.status === "FINISHED" ? "全部测试点已执行" : suite.status === "CANCELLED" ? "已取消" : suite.status))}</div></div></div>
     <section class="panel"><div class="panel-title"><h2>所有测试点</h2><div class="inline-actions"><button class="button small" data-action="reload-report">刷新整套报告</button><button class="button small" data-action="download-report">下载完整 JSON</button></div></div><div class="table-wrap"><table><thead><tr><th>测试点</th><th>轮次</th><th>执行结果</th><th>目标得分</th><th>是否达标</th><th>证据</th></tr></thead><tbody>${suite.test_points.map(point => `<tr><td>${e(point.name)}</td><td>${point.repetition}</td><td>${point.status === "PENDING" ? '<span class="muted">尚未执行</span>' : badge(point.status)}<div class="hint">${e(executionNames[point.execution_status] || "")}</div></td><td>${point.score ?? "—"}</td><td>${point.qualified === undefined ? "—" : point.qualified ? "是" : "否"}</td><td>${point.space_id && !["RUNNING", "INTERRUPTED"].includes(point.status) ? `<button class="button quiet small" data-action="report" data-id="${point.space_id}">查看目标证据 ↗</button>` : "—"}</td></tr>`).join("")}</tbody></table></div></section>${renderSuiteInsights(suite)}`;
@@ -781,8 +803,8 @@ function guidedEditor(draft, point) {
     <h3>怎样算完成</h3>${conditions}
     ${records && Object.keys(scenario.initial_state.tools).length >= 2 ? '<button type="button" class="button small" data-action="add-tool-order">添加工具调用顺序</button>' : ""}
     ${unused.length ? `<label>更多可验收的字段<select id="extra-condition">${unused.map(key => `<option value="${e(key)}">${e(fieldName(scenario, key))}</option>`).join("")}</select></label><button type="button" class="button small" data-action="add-condition">添加验收条件</button>` : ""}
-    </section></div><div class="panel"><div id="editor-error" class="form-error" role="alert"></div>
-    <div class="form-actions"><button type="button" class="button" data-action="preview-goals">预览评分</button>
+    </section></div><div class="panel"><div id="editor-error" class="form-error" role="alert"></div><div id="rehearsal-results" aria-live="polite"></div>
+    <div class="form-actions"><button type="button" class="button" data-action="preview-goals">预览评分</button><button type="button" class="button" data-action="validate">试跑正反例</button>
     <button type="submit" class="button primary">保存并配置测试 →</button></div></div></form>`;
 }
 
@@ -948,7 +970,7 @@ function renderEditor() {
     ${state.editorMode === "json" ? `<label>完整环境定义<textarea id="environment-json" class="code" rows="25" spellcheck="false">${e(json(draft))}</textarea></label>` :
     `<div class="form-grid"><label>环境名称<input id="environment-name" required maxlength="128" value="${e(draft.name)}"></label><label>环境能力标签（逗号分隔）<input id="environment-tags" value="${e(draft.required_capabilities.join(", "))}"></label><label class="full">整套环境说明<textarea id="environment-description" rows="2" required>${e(draft.description)}</textarea></label></div><div class="notice">环境包含 ${count} 条流程 / 测试点。每条流程可包含多个工具操作和验收目标，同一流程中的操作共享状态；各流程独立执行，统一生成整套报告。</div>`}</div>
     ${state.editorMode === "form" ? `<div class="workflow-layout"><aside class="panel workflow-nav"><div class="panel-title"><h2>业务流程</h2><span class="badge">${count} 条</span></div><div class="workflow-list">${draft.test_points.map((item, index) => `<button type="button" class="workflow-item ${index === state.activePoint ? "active" : ""}" data-action="select-flow" data-index="${index}"><span class="point-number">${index + 1}</span><span>${e(item.name || "未命名流程")}<small>${item.definition.scenario?.assertions?.length || 0} 项验收目标</small></span></button>`).join("")}</div><button type="button" class="button primary" data-action="add-flow">＋ 添加业务流程</button><p class="hint">按顺序覆盖正常路径、异常情况与业务边界。</p></aside><section><div class="panel"><div class="panel-title"><h2>编辑第 ${state.activePoint + 1} 条流程</h2><div class="inline-actions"><button type="button" class="button small" data-action="move-flow-up" ${state.activePoint ? "" : "disabled"}>上移</button><button type="button" class="button small" data-action="move-flow-down" ${state.activePoint < count - 1 ? "" : "disabled"}>下移</button><button type="button" class="button small" data-action="duplicate-flow">复制流程</button><button type="button" class="button small danger" data-action="remove-flow" ${count > 1 ? "" : "disabled"}>删除流程</button></div></div><div class="form-grid"><label>流程名称<input id="flow-name" required maxlength="128" value="${e(point.name)}"></label><label>流程 ID<input id="flow-id" required pattern="[a-z][a-z0-9_-]{0,63}" value="${e(point.id)}"></label></div></div>${renderPointEditor(point.definition)}</section></div>` : ""}
-    <div class="panel"><div id="editor-error" class="form-error" role="alert"></div><div class="form-actions"><button type="button" class="button" data-action="validate">校验配置</button><button type="button" class="button" data-action="export-draft">导出 JSON</button><button type="submit" class="button primary">保存并配置测试 →</button></div></div></form>`;
+    <div class="panel"><div id="editor-error" class="form-error" role="alert"></div><div id="rehearsal-results" aria-live="polite"></div><div class="form-actions"><button type="button" class="button" data-action="validate">试跑正反例</button><button type="button" class="button" data-action="export-draft">导出 JSON</button><button type="submit" class="button primary">保存并配置测试 →</button></div></div></form>`;
 }
 
 function renderPointEditor(draft) {
@@ -1069,20 +1091,40 @@ async function updateFlow(action, button) {
   renderEditor();
 }
 
+function renderReferenceExample(label, run) {
+  if (!run) return "";
+  const actions = run.actions.map(a => a.tool + "(" + JSON.stringify(a.arguments) + ")").join(" → ");
+  const reasons = renderBlockers(run.blockers);
+  return `<p>${label} · ${run.qualified ? "达标" : "未达标"} · ${e(run.score)} 分</p>
+    <code>${e(actions || "无工具调用")}</code><p class="hint">完成声明 ${e(run.claim)}
+    ${run.unmet.length ? " · 未达目标 " + e(run.unmet.join("、")) : ""}
+    ${reasons ? " · " + e(reasons) : ""}</p>`;
+}
+
 async function validateDraft(save) {
   const error = document.querySelector("#editor-error");
+  const results = document.querySelector("#rehearsal-results");
   error.textContent = "";
+  results.replaceChildren();
   try {
     const draft = readEditor();
-    await api("/v1/environments/validate", draft);
     state.draft = draft;
+    const request = {};
+    results.rehearsalRequest = request;
+    results.textContent = "正在运行参考流程…";
+    const { rehearsal } = await api("/v1/environments/rehearse", draft);
+    if (!results.isConnected || results.rehearsalRequest !== request) return;
     if (save) {
       const stored = await api("/v1/environments", draft);
       await refresh();
       await selectEnvironment(stored.environment);
-      toast(draft.test_points.length === 1 ? "单点用例已保存，可配置试跑" : "环境已保存，可开始配置测试");
-    } else toast("配置校验通过");
+      const pending = rehearsal.filter(row => row.status !== "VERIFIED").length;
+      toast(pending ? `已保存私有草稿，${pending} 条流程需补充发布参考路径` : "环境已保存，正反例已验证");
+    } else {
+      results.innerHTML = rehearsal.map(row => `<details class="suite-goal-detail" ${row.status === "VERIFIED" ? "" : "open"}><summary>${e(row.workflow)} · ${row.status === "VERIFIED" ? "正反例已验证" : "需补充参考路径"}</summary>${renderReferenceExample("正确示例", row.positive)}${renderReferenceExample("错误示例", row.negative)}${row.status !== "VERIFIED" ? '<p class="hint">请在整套 JSON 对应流程的 definition.reference_paths 填写正反例后重试。下载的 AI 搭建手册含格式说明。</p>' : ""}</details>`).join("");
+    }
   } catch (failure) {
+    results.replaceChildren();
     error.textContent = failure instanceof SyntaxError ? "JSON 格式有误 · " + failure.message : failure.message;
   }
 }
@@ -1124,7 +1166,7 @@ function resetSession() {
   Object.assign(state, {
     account: null, members: null, model: modelDefaults(), modelCheck: null,
     connection: null, submitting: false, batch: null, environments: [], singlePoints: [],
-    suites: [], spaces: [], nextCursor: null, filter: "all", search: "",
+    suites: [], spaces: [], nextCursor: null, historyRequest: null, historyPages: 1, filter: "all", search: "",
     selected: null, draft: null, choosing: false, activePoint: 0, editorMode: "guided",
     report: null, summary: null, reportSpaceIds: [],
   });
@@ -1350,9 +1392,7 @@ async function handleAction(action, button) {
     if (ids.length) return showReport(ids.at(-1), ids);
   }
   if (action === "more-spaces" && state.nextCursor) {
-    const next = await api("/v1/spaces?limit=100&after=" + state.nextCursor);
-    state.spaces.push(...next.spaces);
-    state.nextCursor = next.next_cursor;
+    await refreshHistory(state.historyPages + 1);
     renderSpaces();
   }
   if (action === "download-report" && state.report) download("trialoom-report.json", { ...state.report, summary: state.summary });
@@ -1415,6 +1455,10 @@ document.addEventListener("submit", event => {
   if (event.target.id === "member-form") { event.preventDefault(); submitMember(event.target); }
 });
 document.addEventListener("input", event => {
+  if (event.target.closest("#editor-form")) {
+    const results = document.querySelector("#rehearsal-results");
+    if (results) { results.rehearsalRequest = null; results.replaceChildren(); }
+  }
   if (event.target.closest("#run-form")) {
     snapshotWorkbench();
     renderCapabilityCheck();
@@ -1472,17 +1516,19 @@ window.addEventListener("hashchange", () => {
   if (titles[page] && page !== state.page) navigate(page);
 });
 setInterval(async () => {
-  if (!state.account || state.batch || state.restoringAccount || state.authPending) return;
+  if (!state.account || state.batch || state.restoringAccount || state.authPending || state.historyRequest) return;
   try {
-    const [data, suites] = await Promise.all([api("/v1/spaces?limit=100"), api("/v1/suites")]);
-    state.spaces = data.spaces;
-    state.suites = suites.suites;
-    state.nextCursor = data.next_cursor;
+    await refreshHistory();
     document.querySelector("#active-count").textContent = activeTestCount() || "";
     if (state.page === "spaces") renderSpaces();
-    if (state.page === "report" && state.report?.suite) {
-      const updated = state.suites.find(suite => suite.suite_id === state.report.suite.suite_id);
-      if (updated) { state.report.suite = updated; renderSuiteReport(updated); }
+    if (state.page === "report" && state.report?.suite?.status === "RUNNING") {
+      const previous = state.report;
+      const updated = await api(`/v1/suites/${previous.suite.suite_id}/result`);
+      if (state.page === "report" && state.report === previous) {
+        state.report.suite = updated;
+        state.summary = updated.summary;
+        renderSuiteReport(updated);
+      }
     }
   } catch { /* An explicit refresh or connection attempt displays service errors. */ }
 }, 3500);

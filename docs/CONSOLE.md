@@ -109,6 +109,8 @@ asyncio.run(run_remote_suite(
 
 流程 JSON 也支持顺序条件，例如 `{"kind":"tool_order","before":"read_ticket","after":"assign_queue"}`。将它加入 `scenario.assertions`；若已配置 `scoring`，为该断言索引配置对应目标。日历流程可用流程 JSON 引用日历内置工具。
 
+编辑器的「试跑正反例」会实际执行工具并展示每条流程的得分和未达目标。公共发布会检查正确示例达标、错误示例未达标。复杂流程可以在整套 JSON 中提供参考动作。具体格式见 [AI 搭建手册](../src/trialoom/web/dist/environment-handbook.md#导入-trialoom)。
+
 ## 自己的智能体与公共模板
 
 选择 DSH、其他 MCP 或 Python 接入方式，创建连接后可下载本次套件的 JSON 配置。
@@ -156,6 +158,7 @@ uv run --extra agent trialoom model-test --base-url https://api.example.com/v1 -
 | GET /v1/accounts/me | 用户访问密钥或会话 | 查看自身账号和角色 |
 | GET 或 POST /v1/accounts | 管理员 | 查看成员或创建、停用、恢复、重置账号 |
 | POST /v1/environments/validate | 用户 | 校验定义，错误返回 issues 中的路径和原因，不保存模板 |
+| POST /v1/environments/rehearse | 用户 | 试跑各流程的正反例，返回实际工具操作、得分、完成声明和未达目标 |
 | POST /v1/environments/preview | 用户 | 接收单个流程 definition，返回全部目标达成及逐项未达成时的分数和阻断原因；使用实际计分规则，不创建测试空间 |
 | POST /v1/spaces/{id}/model | 空间所属用户 | 为新的活跃空间启动一次模型任务，返回 HTTP 202 |
 | GET /v1/environment-suites | 用户 | 列出内置、私有和公共整套环境。自己的单点用例单独返回在 `single_points` |
@@ -163,6 +166,7 @@ uv run --extra agent trialoom model-test --base-url https://api.example.com/v1 -
 | POST /v1/environments | 用户 | 保存自建整套环境，也兼容旧单点定义；发布与撤下接口作用于整个版本 |
 | POST /v1/suites | 用户 | 创建测试，`environment` 接受内置、私有和公共环境引用，可选 `repeat` 和 `capabilities` |
 | GET /v1/suites 或 /v1/suites/{id}/result | 所属用户 | 读取整套记录、覆盖情况和业务验收 |
+| GET /v1/suites/history | 所属用户 | 返回列表所需的运行状态、进度和业务结论，终态摘要持久保存。旧记录首次访问时补建摘要 |
 | POST /v1/suites/{id}/model 或 /cancel | 所属用户 | 启动整套模型执行，或取消整套测试 |
 | POST /v1/suites/{id}/next | 本次套件令牌 | 领取下一个独立测试点，空正文 {}；重复领取返回同一活跃测试点 |
 

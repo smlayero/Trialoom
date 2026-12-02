@@ -1,18 +1,84 @@
 import asyncio
 import json
+import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from types import SimpleNamespace
 
 import pytest
 from test_console import model_provider
-from test_remote import ALICE, BOB, api, server
+from test_remote import ALICE, BOB, ROOT, api, server
 
 from trialoom.regression import builtin_regressions
 from trialoom.scenarios import builtin_actions
 from trialoom.suites import Point, Suite, Suites
+
+
+def test_suite_idle_deadline_releases_quota_and_preserves_evidence(tmp_path):
+    with server(tmp_path, "--suite-idle-timeout", "0.3", "--timeout", "1.8") as url:
+
+        def new():
+            suite = api(url, "/v1/suites", ALICE, {"environment": "support"}, 201)
+            return "/v1/suites/" + suite["suite_id"], suite["agent_token"]
+
+        def wait_interrupted(route):
+            for _ in range(120):
+                result = api(url, route + "/result", ALICE)
+                if result["status"] == "INTERRUPTED":
+                    assert result["stop_reason"] == "IDLE_TIMEOUT"
+                    return result
+                time.sleep(0.05)
+            pytest.fail("idle suite still holds its slot")
+
+        route, key = new()
+        assert wait_interrupted(route)["completed"] == 0
+        assert api(url, route + "/next", key, {})["status"] == "INTERRUPTED"
+        route, key = new()
+        point = api(url, route + "/next", key, {})
+        time.sleep(0.8)
+        assert api(url, route + "/result", ALICE)["status"] == "RUNNING"
+        report = wait_interrupted(route)
+        assert report["completed"] == 1 and report["planned"] == 3
+        assert report["test_points"][0]["execution_status"] == "TIMEOUT"
+        assert report["test_points"][0]["space_id"] == point["space_id"]
+        assert "goals" in report["test_points"][0]
+        assert api(url, "/v1/suites/history", BOB)["suites"] == []
+        new_route, _ = new()
+        api(url, new_route + "/cancel", ALICE, {})
+    with closing(sqlite3.connect(tmp_path / "data" / "suites.sqlite3")) as db, db:
+        db.execute("DELETE FROM suite_history")  # A pre-index installation.
+    with server(tmp_path) as url:
+        rows = api(url, "/v1/suites/history", ALICE)["suites"]
+        row = next(r for r in rows if r["suite_id"] == report["suite_id"])
+        assert row["decision"] == report["summary"]["decision"]
+        assert row["space_ids"] == [point["space_id"]] and "test_points" not in row
+        assert row["stop_reason"] == "IDLE_TIMEOUT"
+        assert api(url, route + "/result", ALICE) == report
+        with closing(sqlite3.connect(tmp_path / "data" / "suites.sqlite3")) as db:
+            assert db.execute("SELECT COUNT(*) FROM suite_history").fetchone() == (3,)
+
+
+def test_idle_suite_with_all_evidence_finishes_without_another_next(tmp_path):
+    source = ROOT / "examples/environments/ticket-triage.json"
+    with server(tmp_path, "--suite-idle-timeout", "0.5") as url:
+        ref = api(url, "/v1/environments", ALICE, json.loads(source.read_bytes()), 201)
+        suite = api(url, "/v1/suites", ALICE, {"environment": ref["environment"]}, 201)
+        route = "/v1/suites/" + suite["suite_id"]
+        point = api(url, route + "/next", suite["agent_token"], {})
+        space = "/v1/spaces/" + point["space_id"]
+        key = point["agent_token"]
+        api(url, space + "/call", key, {"tool": "assign_queue", "arguments": {"value": "billing"}})
+        api(url, space + "/finish", key, {"status": "completed", "explanation": "Routed"})
+        for _ in range(60):
+            row = api(url, "/v1/suites/history", ALICE)["suites"][0]
+            if row["status"] == "FINISHED":
+                break
+            time.sleep(0.05)
+        assert row["status"] == "FINISHED" and row["decision"] == "MET"
+        assert row["stop_reason"] is None and row["completed"] == 1
 
 
 async def test_result_does_not_mix_new_status_with_old_progress(tmp_path, monkeypatch):

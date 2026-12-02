@@ -151,6 +151,8 @@ Invoke-RestMethod "$url/v1/spaces/$id/cancel" -Method Post -Headers $owner -Cont
 
 默认每个用户最多同时使用 2 个空间，整个服务最多 16 个。用 --per-user 和 --capacity 调整。每个空间默认 12 次工具调用、180 秒，从启动空间时计时。超额创建返回 429，可在已有空间收尾后重新创建。超额工具调用使该空间以 BUDGET_EXHAUSTED 收尾，超时记录为 TIMEOUT。模型请求数和客户端进程资源由用户控制。
 
+整套环境在等待首次领取或下一个测试点时，默认保留名额 300 秒，可用 `serve --suite-idle-timeout SECONDS` 调整。执行中的测试点使用自己的工具与时间预算。等待超时后服务释放名额，报告保留已执行的证据并记录 `INTERRUPTED` 和 `IDLE_TIMEOUT`。查看历史或报告不会续期。若末点已正常执行完毕，仅缺少最后一次领取请求，整套会自动收尾。
+
 默认提供全部 12 个标准场景。GET /v1/scenarios 可查看当前目录。管理员可额外挂载一份自定义场景，启动时静态校验。创建空间时按场景 ID 选择。自定义 task 会直接提供给 agent，请把公开日期、目标对象和任务要求写在这里。
 
 ```powershell

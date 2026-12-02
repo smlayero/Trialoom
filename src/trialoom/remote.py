@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import math
 import re
 import secrets
 from dataclasses import dataclass, field
@@ -138,9 +139,13 @@ class Service:
         *,
         local: bool = False,
         administrator: str | None = None,
+        suite_idle_timeout: float = 300,
     ):
         if min(per_user, capacity) < 1:
             raise ValueError("Invalid capacity")
+        if not math.isfinite(suite_idle_timeout) or suite_idle_timeout <= 0:
+            raise ValueError("Suite idle timeout must be a positive finite number")
+        self.suite_idle_timeout = suite_idle_timeout
         self.root = root
         root.mkdir(parents=True, exist_ok=True)
         self.accounts = Accounts(root, users, local=local, administrator=administrator)
@@ -424,11 +429,27 @@ class Service:
         if path == "/v1/environments" or path.startswith("/v1/environments/"):
             if owner is None:
                 raise ApiError(403, "User credential required")
+            from trialoom.rehearsal import rehearse
+
             preview = path == "/v1/environments/preview"
-            if method == "POST" and (preview or path == "/v1/environments/validate"):
+            if method == "POST" and path in {
+                "/v1/environments/preview",
+                "/v1/environments/validate",
+                "/v1/environments/rehearse",
+                "/v1/environments",
+            }:
                 try:
                     template = Definition.model_validate(body) if preview else parse_template(body)
                     template.check()
+                    if path == "/v1/environments/rehearse":
+                        return 200, {"rehearsal": await rehearse(template)}
+                    if path == "/v1/environments/validate":
+                        trials = await rehearse(template)
+                        if any(row["status"] != "VERIFIED" for row in trials):
+                            return 200, {"status": "NEEDS_REFERENCE", "rehearsal": trials}
+                    if path == "/v1/environments":
+                        created, ref = await asyncio.to_thread(self.library.save, owner, template)
+                        return 201 if created else 200, template.info(ref)
                     if preview and isinstance(template, Definition):
                         rubric = template.scoring or Rubric.default(template.scenario)
                         total = sum(goal.weight for goal in rubric.goals)
@@ -458,6 +479,21 @@ class Service:
             if method == "POST" and publication:
                 if body != {}:
                     raise ApiError(400, "Expected an empty object")
+                template = await self.template(owner, publication[1])
+                try:
+                    template.check()
+                except ValueError as exc:
+                    raise ApiError(
+                        400, "Invalid configuration", issues=validation_issues(exc)
+                    ) from exc
+                trials = await rehearse(template)
+                missing = [r["workflow"] for r in trials if r["status"] != "VERIFIED"]
+                if missing:
+                    raise ApiError(
+                        400,
+                        "发布前请补充或修正 reference_paths 正反例：" + "、".join(missing),
+                        rehearsal=trials,
+                    )
                 saved = await asyncio.to_thread(self.library.publish, owner, publication[1])
                 if saved is None:
                     raise ApiError(404, "Unknown private environment")
@@ -470,11 +506,6 @@ class Service:
                 if not await asyncio.to_thread(self.library.withdraw, owner, withdrawal[1]):
                     raise ApiError(404, "Unknown publication")
                 return 200, {"status": "WITHDRAWN"}
-            if path == "/v1/environments" and method == "POST":
-                template = parse_template(body)
-                template.check()
-                created, ref = await asyncio.to_thread(self.library.save, owner, template)
-                return 201 if created else 200, template.info(ref)
             if (path, method) in {("/v1/environments", "GET"), ("/v1/environments/match", "POST")}:
                 profile = Profile.model_validate(body) if method == "POST" else None
                 return 200, await self.list_templates(owner, profile)
@@ -838,7 +869,7 @@ async def serve(service: Service, port: int, *, host: str = "127.0.0.1") -> None
         url = f"http://{host}:{server.server_port}"
         print(json.dumps({"url": url}), flush=True)
         try:
-            await asyncio.Event().wait()
+            await service.suites.watch_idle()
         finally:
             service.stopping = True
             await asyncio.to_thread(server.shutdown)

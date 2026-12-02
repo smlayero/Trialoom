@@ -76,7 +76,11 @@ async def model_test(args: argparse.Namespace, host: RemoteHTTP) -> int:
 
         for repetition in range(1, args.repeat + 1):
             for ref in args.environment:
-                row: dict[str, Any] = {"environment": ref, "repetition": repetition}
+                row: dict[str, Any] = {
+                    "environment": ref,
+                    "repetition": repetition,
+                    "complete": False,
+                }
                 outcomes.append(row)
                 payload = {"environment": ref, "agent_name": args.agent_name or args.model}
                 if args.capability is not None:
@@ -118,7 +122,7 @@ async def model_test(args: argparse.Namespace, host: RemoteHTTP) -> int:
                             score=report["score"],
                             qualified=report["qualified_points"] == report["planned"],
                             space_ids=[p["space_id"] for p in points if p["space_id"]],
-                            complete=report["completed"] == report["planned"],
+                            complete=status != "ERROR" and report["completed"] == report["planned"],
                         )
                         if status == "ERROR":
                             exit_code = 2
@@ -147,6 +151,9 @@ async def model_test(args: argparse.Namespace, host: RemoteHTTP) -> int:
                     if "assessment" in report:
                         row["score"] = report["assessment"]["score"]
                         row["qualified"] = report["assessment"]["qualified"]
+                    row["complete"] = (
+                        row["status"] in {"PASS", "FAIL"} and "client_error" not in row
+                    )
                 except HTTPError as exc:
                     row.update(status="ERROR", http_status=exc.code)
                     if exc.code == 422:
@@ -178,7 +185,15 @@ async def model_test(args: argparse.Namespace, host: RemoteHTTP) -> int:
         except OSError as exc:
             business["error_type"] = type(exc).__name__
             exit_code = 2
-    complete = len(outcomes) == planned and all(row.get("complete", True) for row in outcomes)
+    executed = sum(row["complete"] for row in outcomes)
+    skipped = sum(row["status"] == "NOT_APPLICABLE" for row in outcomes)
+    coverage = {
+        "executed": executed,
+        "skipped": skipped,
+        "errors": len(outcomes) - executed - skipped,
+        "not_started": planned - len(outcomes),
+    }
+    complete = executed == planned
     if not complete and business["decision"] == "MET":
         business["decision"] = "INSUFFICIENT_EVIDENCE"
     if exit_code != 2:
@@ -190,6 +205,8 @@ async def model_test(args: argparse.Namespace, host: RemoteHTTP) -> int:
                 "planned": planned,
                 "processed": len(outcomes),
                 "complete": complete,
+                "coverage": coverage,
+                "status": "ERROR" if exit_code == 2 else business["decision"],
                 "results": outcomes,
                 "business_assessment": business,
             },

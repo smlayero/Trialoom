@@ -23,6 +23,82 @@ def workflow_package():
     )
 
 
+def test_reference_examples_gate_publication_and_offline_validation(tmp_path):
+    from trialoom.environment_catalog import validate_environment_file
+
+    package = workflow_package()
+    definition = package["test_points"][0]["definition"]
+    source = tmp_path / "package.json"
+    route = "/v1/environments"
+    with server(tmp_path) as url:
+        trials = api(url, route + "/rehearse", ALICE, package)["rehearsal"]
+        assert all(r["status"] == "VERIFIED" for r in trials)
+        assert all(r["positive"]["qualified"] and not r["negative"]["qualified"] for r in trials)
+        positive = trials[0]["positive"]["actions"]
+        definition["reference_paths"] = {"positive": positive, "negative": positive}
+        source.write_text(json.dumps(package), encoding="utf-8")
+        assert validate_environment_file(source)["status"] == "NEEDS_REFERENCE"
+        ref = api(url, route, ALICE, package, 201)["environment"]
+        failure = api(url, route + f"/{ref}/publish", ALICE, {}, 400)
+        assert failure["rehearsal"][0]["negative"]["qualified"]
+        assert api(url, "/v1/suites/history", ALICE)["suites"] == []
+        assert api(url, "/v1/spaces", ALICE)["spaces"] == []
+
+        definition["reference_paths"]["negative"] = []
+        ref = api(url, route, ALICE, package, 201)["environment"]
+        api(url, route + f"/{ref}/publish", ALICE, {}, 201)
+        definition["scenario"]["assertions"][0]["value"] = "manual_desk"
+        source.write_text(json.dumps(package), encoding="utf-8")
+        assert validate_environment_file(source)["status"] == "INVALID"
+        for path in [route, route + "/rehearse", route + "/validate"]:
+            issues = api(url, path, ALICE, package, 400)["issues"]
+            assert "test_points/0/definition" in str(issues) and "manual_desk" in str(issues)
+
+
+@pytest.mark.parametrize(
+    ("second", "code", "skipped", "errors", "status"),
+    [("meetings", 3, 1, 0, "INSUFFICIENT_EVIDENCE"), ("retired-template", 2, 0, 1, "ERROR")],
+)
+def test_model_cli_incomplete_batch_coverage(tmp_path, second, code, skipped, errors, status):
+    pytest.importorskip("pydantic_ai")
+    with server(tmp_path) as url, workflow_provider() as (config, _):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "trialoom",
+                "model-test",
+                "--url",
+                url,
+                "--base-url",
+                config["base_url"],
+                "--model",
+                config["model"],
+                "--environment",
+                "support",
+                "--environment",
+                second,
+                "--capability",
+                "support.triage",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=45,
+            env={**os.environ, "TRIALOOM_USER_TOKEN": ALICE, "TRIALOOM_API_KEY": config["api_key"]},
+        )
+        assert result.returncode == code, (result.stdout, result.stderr)
+        audit = json.loads(result.stdout)
+        assert audit["results"][0]["status"] == "PASS"
+        assert not audit["complete"] and audit["status"] == status
+        assert audit["business_assessment"]["decision"] == "INSUFFICIENT_EVIDENCE"
+        assert audit["coverage"] == {
+            "executed": 1,
+            "skipped": skipped,
+            "errors": errors,
+            "not_started": 0,
+        }
+
+
 @pytest.mark.parametrize(
     ("order", "steps", "reason"),
     [

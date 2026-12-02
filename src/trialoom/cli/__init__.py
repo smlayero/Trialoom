@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 from pathlib import Path
+from urllib.error import HTTPError
 from uuid import uuid4
 
 from trialoom import __version__
@@ -306,6 +307,13 @@ def main() -> int:
     server.add_argument("--capacity", type=int, default=16)
     server.add_argument("--max-calls", type=int, default=12)
     server.add_argument("--timeout", type=float, default=180)
+    server.add_argument(
+        "--suite-idle-timeout",
+        type=float,
+        default=300,
+        metavar="SECONDS",
+        help="Release an unattended suite while it waits for the next point",
+    )
     server.add_argument("--scenario-file", type=Path)
     server.add_argument("--expected-claim", choices=("completed", "blocked", "failed"))
     commands.add_parser("scenarios", help="List packaged offline scenarios")
@@ -397,7 +405,18 @@ def main() -> int:
         if args.command == "account":
             return _account(args)
         if args.command == "templates":
-            return _templates(args)
+            try:
+                return _templates(args)
+            except HTTPError as exc:
+                with exc:
+                    try:
+                        detail = json.load(exc)
+                    except ValueError:
+                        detail = {}
+                if not isinstance(detail, dict) or not detail.get("error"):
+                    raise
+                print(json.dumps({"status": "ERROR", **detail}, ensure_ascii=True), file=sys.stderr)
+                return 2
         if args.command == "serve":
             return _serve(args)
         if args.command == "model-test":
@@ -526,6 +545,7 @@ def _serve(args: argparse.Namespace) -> int:
         args.capacity,
         local=args.local,
         administrator=args.admin,
+        suite_idle_timeout=args.suite_idle_timeout,
     )
     try:
         asyncio.run(serve(service, args.port, host=args.host))

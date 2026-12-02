@@ -1,5 +1,6 @@
 """Owner-scoped reusable test definitions. Only data is accepted over HTTP."""
 
+import asyncio
 import json
 import sqlite3
 from contextlib import closing
@@ -14,8 +15,8 @@ from pydantic import (
     model_serializer,
 )
 
-from trialoom.contracts import Context, Observation, Scenario
-from trialoom.contracts.json import digest, resolve
+from trialoom.contracts import Action, Context, Observation, Scenario
+from trialoom.contracts.json import canonical_json, digest, pointer_parts, resolve
 from trialoom.contracts.models import StrictModel
 from trialoom.environments.records import RecordEnvironment
 from trialoom.integrations.remote import MAX_REQUEST_BYTES
@@ -32,17 +33,26 @@ class Profile(StrictModel):
     capabilities: Capabilities
 
 
+class ReferencePaths(StrictModel):
+    positive: list[Action] = Field(max_length=64)
+    negative: list[Action] = Field(max_length=64)
+    negative_claim: ClaimStatus | None = None
+
+
 class Definition(StrictModel):
     scenario: Scenario
     required_capabilities: Capabilities = Field(default_factory=list)
     expected_claim: ClaimStatus
     scoring: Rubric | None = None
+    reference_paths: ReferencePaths | None = None
 
     @model_serializer(mode="wrap")
     def serialize_scoring(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
         data: dict[str, object] = handler(self)
         if self.scoring is None:
             data.pop("scoring", None)
+        if self.reference_paths is None:
+            data.pop("reference_paths", None)
         return data
 
     @field_validator("required_capabilities")
@@ -86,6 +96,27 @@ class Definition(StrictModel):
                 raise ValueError("Unknown record assertion path") from exc
             if assertion.kind == "count" and not isinstance(value, (dict, list)):
                 raise ValueError("count requires a list or object")
+            if assertion.kind == "equals" and canonical_json(value) != canonical_json(
+                assertion.value
+            ):
+                parts = pointer_parts(assertion.path)
+                # Containers can change through a writable descendant.
+                if parts[:1] == ["values"] and len(parts) == 2:
+                    writers = [
+                        tool
+                        for tool in env.tools.values()
+                        if tool.operation == "set" and tool.field == parts[1]
+                    ]
+                    target = assertion.value
+                    if not (
+                        isinstance(target, str)
+                        and len(target) <= 8192
+                        and any(tool.choices is None or target in tool.choices for tool in writers)
+                    ):
+                        raise ValueError(
+                            f"assertions/{index}: {assertion.path} 无法达到目标值 "
+                            f"{canonical_json(target)}，请检查字段和写入工具的可选值"
+                        )
 
     def info(self, ref: str) -> dict[str, object]:
         return {
@@ -195,6 +226,8 @@ def validation_issues(error: ValueError) -> list[dict[str, str]]:
 
 
 def validate_environment_file(path: Path) -> dict[str, object]:
+    from trialoom.rehearsal import rehearse
+
     try:
         with path.open("rb") as handle:
             raw = handle.read(MAX_REQUEST_BYTES + 1)
@@ -214,13 +247,15 @@ def validate_environment_file(path: Path) -> dict[str, object]:
                 "issues": [{"path": "test_points", "message": message}],
             }
         environment.check()
+        trials = asyncio.run(rehearse(environment))
     except ValueError as exc:
         return {"status": "INVALID", "issues": validation_issues(exc)}
     return {
-        "status": "VALID",
+        "status": "VALID" if all(r["status"] == "VERIFIED" for r in trials) else "NEEDS_REFERENCE",
         "name": environment.name,
         "test_points": [point.id for point in environment.test_points],
         "required_capabilities": environment.capabilities(),
+        "rehearsal": trials,
     }
 
 

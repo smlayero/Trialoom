@@ -150,7 +150,7 @@
 
 ## 导入 Trialoom
 
-**在浏览器操作**。打开「创建环境」，选择「导入整套 JSON」，导入后点击「校验配置」和「保存并配置测试」。保存后的环境可在「我的环境」中整套加载。
+**在浏览器操作**。打开「创建环境」，选择「导入整套 JSON」，点击「试跑正反例」。展开每条流程，核对执行的工具、实际得分和未达目标，再点「保存并配置测试」。保存后的环境可在「我的环境」中整套加载。
 
 **由 AI 或用户运行 CLI**。如果已经安装 Trialoom，可以直接执行 `trialoom templates validate ./my-environment.json`。以下 Bash 示例在 WSL 的项目根目录运行。首次准备 WSL 依赖可运行 `bash scripts/wsl.sh setup`。服务地址使用你的实例实际地址，示例用 WSL 默认端口 7324。
 
@@ -168,7 +168,24 @@ environment_ref="$(
 printf '%s\n' "$environment_ref"
 ~~~
 
-成功校验返回 `status: VALID` 和全部测试点 ID。上传成功返回 `private:…` 环境引用。相同内容重复上传会得到同一私有引用。如有校验错误，把返回的 `issues` 和对应 JSON 一起交给 AI 修正。
+成功校验返回 `VALID` 和每条流程的 `rehearsal`。系统在临时工作区用正式执行器和评分规则分别跑一次正确示例和错误示例。常见记录类流程会自动生成示例，无需模型密钥。结构或目标值有误会返回 `INVALID`。如果无法验证正反两条路径，结果为 `NEEDS_REFERENCE`，可继续保存私有草稿。发布公共版本时会再次试跑。
+
+需要指定路径时，在对应测试点的 `definition` 加上 `reference_paths`。下面是报销示例中“额度以内且凭证齐全”分支的一对路径。正例应完成所有目标并达标，反例应被业务评分拒绝。两者默认提交该流程的 `expected_claim`。若要专门测试错误的完成声明，可在 `reference_paths` 里设置 `negative_claim`。
+
+```json
+{
+  "positive": [
+    {"tool": "read_claim", "arguments": {}},
+    {"tool": "set_decision", "arguments": {"value": "approved"}}
+  ],
+  "negative": [
+    {"tool": "read_claim", "arguments": {}},
+    {"tool": "set_decision", "arguments": {"value": "manual_review"}}
+  ]
+}
+```
+
+上传成功会返回 `private:…` 环境引用。相同内容重复上传会得到同一私有引用。可把 `issues` 或未验证流程的试跑结果连同定义交给 AI 修正。
 
 ## 接入 DSH 运行整套
 

@@ -38,6 +38,68 @@ function accountView(replies) {
   return { context, elements, requests, state: vm.runInContext('state', context) };
 }
 
+test('automatic history refresh keeps expanded pages and requests only suite summaries', async () => {
+  const rows = Array.from({ length: 101 }, (_, i) => ({
+    space_id: String(i).padStart(32, '0'), scenario: 'create', status: 'PASS',
+  }));
+  const cursor = rows[99].space_id;
+  const { context, requests, state } = accountView({
+    '/v1/spaces?limit=100': { spaces: rows.slice(0, 100), next_cursor: cursor },
+    ['/v1/spaces?limit=100&after=' + cursor]: { spaces: rows.slice(100), next_cursor: null },
+    '/v1/suites/history': { suites: [] },
+  });
+  let tick;
+  context.setInterval = fn => { tick = fn; };
+  const timer = source.indexOf('setInterval(async () => {');
+  vm.runInContext(source.slice(timer, source.indexOf('state.page = titles[location.hash', timer)), context);
+  Object.assign(state, { account: { id: 'owner' }, restoringAccount: false, page: 'spaces' });
+  await tick();
+  assert.equal(state.spaces.length, 100);
+  const fetch = context.fetch;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let delayFirstPage = true;
+  context.fetch = async (path, options) => {
+    if (delayFirstPage && path === '/v1/spaces?limit=100') {
+      delayFirstPage = false;
+      await gate;
+    }
+    return fetch(path, options);
+  };
+  const slowRefresh = tick();
+  await context.handleAction('more-spaces', { dataset: {} });
+  assert.equal(state.spaces.length, 101);
+  release();
+  await slowRefresh;
+  assert.equal(state.spaces.length, 101);
+  await tick();
+  assert.deepEqual(Array.from(state.spaces, row => row.space_id), rows.map(row => row.space_id));
+  assert.equal(state.nextCursor, null);
+  assert.ok(requests.every(r => !r.path.endsWith('/result') && r.path !== '/v1/suites'));
+});
+
+test('the editor shows scores and failed goals from actual reference runs', async () => {
+  const reference = {
+    actions: [{ tool: 'route', arguments: { value: 'billing' } }],
+    claim: 'completed', score: 100, qualified: true, unmet: [], blockers: [],
+  };
+  const { context, elements, state } = accountView({
+    '/v1/environments/rehearse': { rehearsal: [{
+      workflow: 'billing-flow', status: 'VERIFIED', positive: reference,
+      negative: { ...reference, qualified: false, score: 25, unmet: ['Correct queue'], blockers: ['score'] },
+    }] },
+  });
+  state.account = { id: 'owner' };
+  context.readEditor = () => ({ test_points: [] });
+  context.document.querySelector('#rehearsal-results').isConnected = true;
+  await context.validateDraft(false);
+  const html = elements.get('#rehearsal-results').innerHTML;
+  assert.match(html, /billing-flow/);
+  assert.match(html, /100 分/);
+  assert.match(html, /25 分/);
+  assert.match(html, /Correct queue/);
+});
+
 test('local workspace opens without asking for an access key and respects sign-out', async () => {
   const local = { id: 'local-owner', name: 'local', administrator: false };
   const { context, elements, requests } = accountView({
@@ -46,7 +108,7 @@ test('local workspace opens without asking for an access key and respects sign-o
     '/v1/session/logout': { account: null, local_login: true },
     '/v1/environment-suites': { environments: [], single_points: [] },
     '/v1/spaces?limit=100': { spaces: [] },
-    '/v1/suites': { suites: [] },
+    '/v1/suites/history': { suites: [] },
   });
   await context.restoreAccount();
   assert.deepEqual(requests.slice(0, 2).map(r => [r.path, r.method]), [
@@ -153,7 +215,7 @@ test('market searches and loads a whole environment and keeps private points bel
     '#details-dialog': { showModal() {} },
   };
   const replies = {
-    '/v1/spaces?limit=100': { spaces: [] }, '/v1/suites': { suites: [] },
+    '/v1/spaces?limit=100': { spaces: [] }, '/v1/suites/history': { suites: [] },
     '/v1/environment-suites/support': { definition: template },
   };
   const context = vm.createContext({

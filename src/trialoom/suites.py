@@ -1,12 +1,14 @@
 """Reusable environments group complete workflows into one owned evaluation."""
 
 import asyncio
+import json
 import re
 import secrets
 import sqlite3
 from contextlib import closing
 from functools import cached_property
 from importlib.resources import files
+from time import monotonic
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
@@ -68,6 +70,7 @@ class Suite(StrictModel):
     capabilities: Capabilities | None = None
     required_capabilities: Capabilities | None = None
     status: Literal["RUNNING", "FINISHED", "CANCELLED", "ERROR", "INTERRUPTED"] = "RUNNING"
+    stop_reason: Literal["IDLE_TIMEOUT"] | None = None
     points: list[Point]
 
 
@@ -77,12 +80,55 @@ class Suites:
         self.path = service.root / "suites.sqlite3"
         self.records: dict[str, Suite] = {}
         self.current: dict[str, dict[str, Any]] = {}
+        self.idle_since: dict[str, float] = {}
         self.model_jobs: dict[str, asyncio.Task[None]] = {}
         self.lock = asyncio.Lock()
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS suites (owner TEXT, id TEXT PRIMARY KEY, body TEXT)"
             )
+            db.execute("CREATE TABLE IF NOT EXISTS suite_history (id TEXT PRIMARY KEY, body TEXT)")
+
+    def summary(self, suite: Suite, report: dict[str, Any] | None = None) -> dict[str, Any]:
+        ids = [p.space_id for p in suite.points if p.space_id is not None]
+        return {
+            "suite_id": suite.suite_id,
+            "name": suite.name,
+            "agent_name": suite.agent_name,
+            "status": suite.status,
+            "stop_reason": suite.stop_reason,
+            "planned": len(suite.points),
+            "space_ids": ids,
+            "completed": report["completed"]
+            if report
+            else sum(sid not in self.service.spaces for sid in ids),
+            "decision": report["summary"]["decision"] if report else None,
+        }
+
+    async def history(self, owner: str) -> list[dict[str, Any]]:
+        def entries() -> list[tuple[str, str | None]]:
+            with closing(sqlite3.connect(self.path)) as db:
+                return db.execute(
+                    "SELECT s.id,h.body FROM suites s LEFT JOIN suite_history h ON s.id=h.id "
+                    "WHERE s.owner=? ORDER BY s.id",
+                    (owner,),
+                ).fetchall()
+
+        rows = []
+        for sid, cached in await asyncio.to_thread(entries):
+            if cached is not None:
+                rows.append(json.loads(cached))
+                continue
+            async with self.lock:
+                record = await self.load(owner, sid)
+                if record.status == "RUNNING":
+                    rows.append(self.summary(record))
+                else:
+                    # Backfill historical rows written before the summary index or a restart.
+                    report = await self.result(record)
+                    rows.append(self.summary(record, report))
+                    await self.save(record, report)
+        return rows
 
     @cached_property
     def presets(self) -> dict[str, EnvironmentDefinition]:
@@ -140,7 +186,12 @@ class Suites:
             ],
         )
 
-    async def save(self, suite: Suite) -> None:
+    async def save(self, suite: Suite, report: dict[str, Any] | None = None) -> None:
+        summary = None
+        if suite.status != "RUNNING":
+            summary = self.summary(suite, report or await self.result(suite))
+            self.idle_since.pop(suite.suite_id, None)
+
         def write() -> None:
             with closing(sqlite3.connect(self.path)) as db, db:
                 db.execute(
@@ -151,6 +202,11 @@ class Suites:
                         suite.model_dump_json(),
                     ),
                 )
+                if summary is not None:
+                    db.execute(
+                        "INSERT OR REPLACE INTO suite_history VALUES(?,?)",
+                        (suite.suite_id, json.dumps(summary)),
+                    )
 
         await asyncio.to_thread(write)
 
@@ -215,6 +271,7 @@ class Suites:
             )
             await self.save(record)
             self.records[sid] = record
+            self.idle_since[sid] = monotonic()
             return {
                 "suite_id": sid,
                 "agent_token": token,
@@ -251,6 +308,18 @@ class Suites:
                 snapshot=suite.templates.get(pending.environment),
             )
             pending.space_id = space["space_id"]
+            self.idle_since.pop(suite.suite_id, None)
+
+            def point_finished(_: asyncio.Task[None]) -> None:
+                current = self.current.get(suite.suite_id)
+                if (
+                    suite.status == "RUNNING"
+                    and current
+                    and current["space_id"] == space["space_id"]
+                ):
+                    self.idle_since[suite.suite_id] = monotonic()
+
+            self.service.jobs[space["space_id"]].add_done_callback(point_finished)
             self.current[suite.suite_id] = {
                 **space,
                 "environment": pending.environment,
@@ -258,6 +327,32 @@ class Suites:
             }
             await self.save(suite)
             return {"status": "RUNNING", **self.current[suite.suite_id]}
+
+    async def watch_idle(self) -> None:
+        timeout = self.service.suite_idle_timeout
+        while True:
+            await asyncio.sleep(min(timeout, 1.0))
+            async with self.lock:
+                for sid, since in list(self.idle_since.items()):
+                    if monotonic() - since < timeout or sid in self.model_jobs:
+                        continue
+                    suite = self.records[sid]
+                    current = self.current.get(sid)
+                    # A last successful point can finish before the agent's final /next.
+                    if (
+                        current
+                        and all(p.space_id for p in suite.points)
+                        and self.service.saved_summary(
+                            self.service.root / suite.owner / current["space_id"]
+                        ).get("execution_status")
+                        == "OK"
+                    ):
+                        suite.status = "FINISHED"
+                    else:
+                        suite.status = "INTERRUPTED"
+                        suite.stop_reason = "IDLE_TIMEOUT"
+                    self.current.pop(sid, None)
+                    await self.save(suite)
 
     async def cancel(self, suite: Suite) -> dict[str, Any]:
         from trialoom.remote import ApiError
@@ -330,6 +425,7 @@ class Suites:
                 "declared_capabilities": suite.capabilities,
                 "agent_name": suite.agent_name,
                 "status": suite.status,
+                "stop_reason": suite.stop_reason,
                 "planned": len(points),
                 "completed": sum(r["status"] in {"PASS", "FAIL", "ERROR"} for r in rows),
                 "qualified_points": sum(a.qualified for a in assessments),
@@ -411,6 +507,10 @@ class Suites:
                         "definition": template.model_dump(mode="json"),
                     }
             raise ApiError(404, "Unknown environment suite")
+        if (method, path) == ("GET", "/v1/suites/history"):
+            if owner is None:
+                raise ApiError(403, "User credential required")
+            return 200, {"suites": await self.history(owner)}
         if path == "/v1/suites":
             if owner is None:
                 raise ApiError(403, "User credential required")
