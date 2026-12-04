@@ -33,6 +33,11 @@ docker compose exec trialoom trialoom account list
 
 ## 数据和日常操作
 
+如需从独立社区一键打开某个版本，在工作台服务的环境变量中将
+`TRIALOOM_COMMUNITY_URL` 设为社区官网的 HTTPS 源站地址（本机联调也可使用回环 HTTP 地址）。
+社区端的 `WORKBENCH_URL` 指向此工作台。工作台从配置的社区读取公开版本，
+按当前账户登录后加载配置，用户启动测试时才保存私有副本。重复使用相同内容会复用该副本。
+
 Compose 将命名卷 `trialoom-data` 挂载到容器的 `/data`，保存环境、空间、运行证据和报告。Docker 首次启动会建立独立数据集。使用同一个 Compose 项目名称和目录重新启动即可复用数据。
 
 ```bash

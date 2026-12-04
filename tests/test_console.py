@@ -3,11 +3,37 @@ import json
 import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 from threading import Event, Thread
-from urllib.request import urlopen
+from urllib.request import OpenerDirector, urlopen
 
 import pytest
 from test_remote import ALICE, BOB, ROOT, api, server, start, wait_result
+
+from trialoom.remote import ApiError, community_release
+
+
+def test_community_release_reads_a_pinned_complete_suite(monkeypatch):
+    monkeypatch.delenv("TRIALOOM_COMMUNITY_URL", raising=False)
+    with pytest.raises(ApiError) as error:
+        community_release("support-workflows", "1")
+    assert error.value.status == 503
+    doc = (ROOT / "examples/environments/support-workflows.json").read_bytes()
+    origin = "https://community.example"
+    monkeypatch.setenv("TRIALOOM_COMMUNITY_URL", origin + "/")
+    payload = doc
+
+    def download(self, url, *, timeout):
+        assert url == origin + "/community/support-workflows/v/1/download"
+        return BytesIO(payload)
+
+    monkeypatch.setattr(OpenerDirector, "open", download)
+    assert community_release("support-workflows", "1") == json.loads(doc)
+    for invalid, status in [(b"x" * 65537, 413), (b"{}", 422), (b"bad-json", 422)]:
+        payload = invalid
+        with pytest.raises(ApiError) as error:
+            community_release("support-workflows", "1")
+        assert error.value.status == status
 
 
 def test_console_assets_and_environment_validation(tmp_path):
@@ -16,6 +42,8 @@ def test_console_assets_and_environment_validation(tmp_path):
             ("/", "text/html"),
             ("/console/", "text/html"),
             ("/console/app.js", "text/javascript"),
+            ("/console/instruments.js", "text/javascript"),
+            ("/console/test-rig.webp", "image/webp"),
             ("/console/styles.css", "text/css"),
             ("/console/seed.json", "application/json"),
             ("/console/environment-handbook.md", "text/markdown"),

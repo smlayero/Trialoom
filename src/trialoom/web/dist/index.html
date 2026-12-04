@@ -6,11 +6,13 @@
   <meta name="description" content="Trialoom 演境，模型与智能体的业务测试靶场">
   <title>Trialoom 演境 · 测试控制台</title>
   <link rel="stylesheet" href="/console/styles.css">
+  <script type="module" src="/console/instruments.js"></script>
   <script type="module" src="/console/app.js"></script>
 </head>
 <body>
-  <aside class="sidebar">
-    <a class="brand" href="#market"><span class="brand-mark">t</span><span>Trialoom<small>演境 / AGENT TESTING</small></span></a>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <aside class="sidebar" id="navigation">
+    <a class="brand" href="#market"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Trialoom<small>演境 · 测试实验室</small></span></a>
     <div class="nav-caption">工作空间</div>
     <nav aria-label="主导航">
       <button data-nav="market"><span class="nav-icon">◫</span>环境市场</button>
@@ -23,10 +25,11 @@
     <nav id="admin-nav" aria-label="账户管理" hidden><button data-nav="users"><span class="nav-icon">⚙</span>用户管理</button></nav>
     <div class="sidebar-bottom"><span class="pulse"></span><div>测试服务<small id="service-location"></small></div></div>
   </aside>
+  <button class="nav-scrim" id="nav-dismiss" aria-label="关闭导航" tabindex="-1"></button>
   <div class="app">
-    <header class="topbar"><div><button id="menu" class="icon-button mobile-only" aria-label="展开导航">☰</button><span class="muted">控制台</span><span class="separator">/</span><span id="breadcrumb">环境市场</span></div><div class="top-actions"><span id="account-state" class="connection"></span><button id="account-button" class="button small" aria-haspopup="dialog">账户</button></div></header>
+    <header class="topbar"><div><button id="menu" class="icon-button mobile-only" aria-label="展开导航" aria-controls="navigation" aria-expanded="false">☰</button><span class="muted">工作空间</span><span class="separator">/</span><span id="breadcrumb">环境市场</span></div><div class="top-actions"><span id="account-state" class="connection"></span><button id="account-button" class="button small" aria-haspopup="dialog">账户</button></div></header>
     <main id="main" tabindex="-1"></main>
-    <footer><span>Trialoom <span class="muted">演境</span></span><span>每次测试独立运行 · 结果由业务目标验收</span></footer>
+    <footer><span>Trialoom <span class="muted">/ 演境</span></span><span aria-hidden="true" class="ink-swatches"></span></footer>
   </div>
   <dialog id="account-dialog" class="account-dialog" aria-labelledby="account-title">
     <div class="dialog-head"><h2 id="account-title">账户</h2><button type="button" class="icon-button close-dialog" aria-label="关闭">×</button></div>

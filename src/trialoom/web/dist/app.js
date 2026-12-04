@@ -3,7 +3,7 @@ const modelDefaults = () => ({ mode: "model", base_url: "", model: "", api_key: 
 const state = {
   account: null, localLogin: false, restoringAccount: true, authPending: false, members: null,
   page: "market", environments: [], singlePoints: [], suites: [], spaces: [], selected: null,
-  historyPages: 1, historyRequest: null, nextCursor: null,
+  historyPages: 1, historyRequest: null, nextCursor: null, communityError: "",
   filter: "all", search: "", checked: new Set(), draft: null, editorMode: "guided", choosing: false, activePoint: 0,
   report: null, summary: null, reportSpaceIds: [], batch: null, session: 0, connection: null, modelCheck: null, submitting: false,
   model: modelDefaults(),
@@ -24,7 +24,7 @@ const blockerNames = { execution: "执行未正常完成", environment_error: "�
 const goalStatusNames = { COMPLETED: "已完成", UNMET: "未完成", UNVERIFIED: "证据不足" };
 const statusNames = { RUNNING: "运行中", PASS: "通过", FAIL: "未完成", ERROR: "执行异常", INTERRUPTED: "已中断" };
 const executionNames = { OK: "正常结束", CANCELLED: "已取消", TIMEOUT: "运行超时", BUDGET_EXHAUSTED: "调用预算耗尽", INVALID_OUTPUT: "输出格式错误", ERROR: "执行异常" };
-const visibilityNames = { preset: "内置模板", public: "公共环境", private: "我的环境" };
+const visibilityNames = { preset: "内置模板", public: "公共环境", private: "我的环境", community: "社区版本" };
 const e = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const json = value => JSON.stringify(value, null, 2);
 const displayName = entry => names[entry.environment] || entry.name || entry.scenario || entry.environment;
@@ -75,12 +75,30 @@ function badge(status) {
   return `<span class="badge ${tone}">${e(statusNames[status] || decisionNames[status] || status)}</span>`;
 }
 
+const plates = new Map([
+  ["meetings", "calendar"], ["support", "tickets"], ["procurement-approval", "ledger"],
+  ["after-sales-returns", "parcel"], ["onboarding-access", "access"],
+  ["workbench", "rig"], ["spaces", "tickets"], ["report", "ledger"],
+  ["users", "access"], ["editor", "draft"],
+]);
+
+function instrument(subject) {
+  return `<canvas class="instrument" data-instrument="${plates.get(subject) || "rig"}" aria-hidden="true"></canvas>`;
+}
+
 function heading(title, description, actions = "") {
-  return `<div class="page-head"><div><h1>${title}</h1><p>${description}</p></div><div class="head-actions">${actions}</div></div>`;
+  return `<header class="page-head"><div class="section-art" aria-hidden="true">${instrument(state.page)}</div><div class="head-copy"><h1>${title}</h1><p>${description}</p></div><div class="head-actions">${actions}</div></header>`;
+}
+
+function atlasCover(title, description, actions) {
+  return `<section class="atlas-cover"><div class="cover-copy"><p class="lab-name" lang="en">Trialoom Laboratory</p>
+    <h1>${title}</h1><p class="cover-description">${description}</p><div class="head-actions">${actions}</div></div>
+    <figure class="cover-plate"><div class="cover-illustration" aria-hidden="true"></div>${instrument("workbench")}
+    <button type="button" class="plate-switch" data-action="cutaway" aria-pressed="false" aria-label="切换装置结构线稿">结构线稿 <span aria-hidden="true">↗</span></button></figure></section>`;
 }
 
 function empty(title, message, action = "market", label = "浏览环境") {
-  return `<div class="empty"><div class="env-icon">◫</div><h2>${title}</h2><p>${message}</p><button class="button primary" data-action="${action}">${label}</button></div>`;
+  return `<div class="empty"><div class="empty-plate">${instrument(state.page)}</div><h2>${title}</h2><p>${message}</p><button class="button primary" data-action="${action}">${label}</button></div>`;
 }
 
 function snapshotWorkbench() {
@@ -91,23 +109,68 @@ function snapshotWorkbench() {
   }
 }
 
+function closeNavigation() {
+  document.querySelector(".sidebar").classList.remove("open");
+  document.querySelector("#menu").setAttribute("aria-expanded", "false");
+}
+
 function navigate(page, snapshot = true) {
   if (snapshot) snapshotWorkbench();
   if (snapshot && state.page === "editor" && state.draft) {
     try { state.draft = readEditor(); } catch { /* Keep the current valid draft. */ }
   }
   state.page = titles[page] && (page !== "users" || state.account?.administrator) ? page : "market";
+  if (state.page !== "workbench" && location.search) clearReleaseLink();
   location.hash = state.page;
-  document.querySelector(".sidebar").classList.remove("open");
+  closeNavigation();
   render();
+  main.focus({ preventScroll: true });
   if (state.page === "users") refreshMembers().catch(error => toast(error.message));
   window.scrollTo(0, 0);
+}
+
+function clearReleaseLink() {
+  const url = new URL(location.href);
+  if (!url.searchParams.has("community")) return;
+  url.searchParams.delete("community");
+  url.searchParams.delete("revision");
+  history.replaceState(history.state, "", url);
+  state.communityError = "";
+}
+
+async function openLinkedRelease() {
+  if (!location.search) return;
+  const params = new URLSearchParams(location.search);
+  if (!params.has("community")) return;
+  const slug = params.get("community"), rev = params.get("revision") || "";
+  const session = state.session;
+  state.page = "workbench";
+  state.communityError = "";
+  try {
+    if (!/^[a-z0-9-]{1,128}$/.test(slug) || !/^[1-9][0-9]{0,9}$/.test(rev)) {
+      throw new Error("社区版本链接无效，请从环境详情重新打开。");
+    }
+    const ref = "community:" + slug + ":" + rev;
+    const definition = await api("/v1/community/" + slug + "/v/" + rev);
+    if (session !== state.session || state.page !== "workbench") return;
+    const info = packageInfo(definition, ref);
+    info.visibility = "community";
+    state.selected = { ref, suite: true, definition, info, communityVersion: rev };
+    state.model.repeat = Math.min(10, info.minimum_runs);
+  } catch (error) {
+    if (session === state.session) state.communityError = error.message;
+  }
 }
 
 function render() {
   document.querySelector("#admin-nav").hidden = !state.account?.administrator;
   document.querySelector("#breadcrumb").textContent = titles[state.page];
-  for (const button of document.querySelectorAll("[data-nav]")) button.classList.toggle("active", button.dataset.nav === state.page);
+  for (const button of document.querySelectorAll("[data-nav]")) {
+    const current = button.dataset.nav === state.page;
+    button.classList.toggle("active", current);
+    if (current) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
   const status = document.querySelector("#account-state");
   status.textContent = state.account ? accountName() : "";
   status.classList.toggle("connected", Boolean(state.account));
@@ -118,9 +181,9 @@ function render() {
     return;
   }
   if (!state.account) {
-    main.innerHTML = heading("让智能体在上线前，先完成一次演练", "创建环境、连接模型，用可复查的目标判断业务表现。") +
-      `<div class="intro"><div><h2>你的环境，你的验收标准。</h2><p>使用同一套模板比较模型，或验证自己的 agent 是否达到业务要求。</p></div><span class="intro-mark">TRIALOOM LAB</span></div>` +
-      empty("登录工作空间", "进入你的环境、运行记录和验收报告。", state.localLogin ? "local-login" : "account", state.localLogin ? "使用本机账户" : "登录 Trialoom");
+    const linked = location.search && new URLSearchParams(location.search).has("community");
+    main.innerHTML = atlasCover("演境实验室", linked ? "登录后将继续加载你在社区选择的环境版本。" : "在独立业务环境中测试模型与智能体，按目标和执行证据验收。",
+      `<button class="button primary" data-action="${state.localLogin ? "local-login" : "account"}">${state.localLogin ? "使用本机账户" : "登录工作空间"} →</button>`);
     return;
   }
   if (state.page === "market") renderMarket();
@@ -133,13 +196,13 @@ function render() {
 
 function renderMarket() {
   const environments = state.environments;
-  main.innerHTML = heading("为下一次测试，选择一个环境", "复用已有场景，或把你的业务规则变成新的测试环境。",
-    '<button class="button" data-action="refresh">↻ 刷新</button><button class="button primary" data-action="new">＋ 创建环境</button>') +
-    `<div class="intro"><div><h2>在一个环境中，验证整套业务流程</h2><p>覆盖正常流程与异常分支，统一设置目标、运行和验收。</p></div><button class="button" data-action="sample">使用全流程示例 ↗</button></div>
-    <div class="stats"><div class="stat"><div class="stat-title">可用测试环境</div><div class="stat-value">${environments.length}<small>套可加载环境</small></div></div>
+  main.innerHTML = atlasCover("环境市场", "挑选一套业务环境，接入你的模型或智能体。每条流程都有独立初态和可核对的验收目标。",
+    '<button class="button primary" data-action="new">＋ 创建环境</button><button class="button" data-action="sample">打开客服示例 ↗</button>') +
+    `<div class="stats market-stats"><div class="stat"><div class="stat-title">可用测试环境</div><div class="stat-value">${environments.length}<small>套可加载环境</small></div></div>
     <div class="stat"><div class="stat-title">我的环境</div><div class="stat-value">${environments.filter(entry => entry.visibility === "private").length}<small>套私有环境</small></div></div>
     <div class="stat"><div class="stat-title">运行中</div><div class="stat-value">${activeTestCount()}<small>个测试任务</small></div></div></div>
-    <div class="toolbar"><div class="tabs" aria-label="环境分类">${[["all", "全部环境"], ["preset", "内置模板"], ["public", "公共环境"], ["private", "我的环境"]].map(([key, label]) => `<button data-filter="${key}" class="${state.filter === key ? "active" : ""}">${label}</button>`).join("")}</div><input class="search" id="market-search" aria-label="搜索环境" placeholder="搜索环境、测试点或能力…" value="${e(state.search)}"></div><div id="environment-cards" class="cards"></div>
+    <div class="catalog-heading"><h2>环境目录</h2><button class="button quiet small" data-action="refresh">↻ 刷新</button></div>
+    <div class="toolbar"><div class="tabs" aria-label="环境分类">${[["all", "全部环境"], ["preset", "内置模板"], ["public", "公共环境"], ["private", "我的环境"]].map(([key, label]) => `<button data-filter="${key}" aria-pressed="${state.filter === key}" class="${state.filter === key ? "active" : ""}">${label}</button>`).join("")}</div><input type="search" class="search" id="market-search" aria-label="搜索环境" placeholder="搜索环境、测试点或能力…" value="${e(state.search)}"></div><div id="environment-cards" class="cards"></div>
     <section id="single-points" class="panel dialog-section" hidden></section>`;
   renderCards();
 }
@@ -150,7 +213,7 @@ function renderCards() {
   const list = state.environments.filter(entry =>
     (state.filter === "all" || entry.visibility === state.filter) && matches(entry));
   document.querySelector("#environment-cards").innerHTML = list.length ? list.map(entry =>
-    `<article class="card"><div class="card-top"><span class="env-icon ${entry.engine === "records" ? "records" : ""}">${entry.engine === "records" ? "▧" : "▦"}</span><span class="badge">${visibilityNames[entry.visibility] || "模板"}</span></div>
+    `<article class="card"><div class="card-top plate-${plates.get(entry.environment) || "rig"}">${instrument(entry.environment)}<span class="badge">${visibilityNames[entry.visibility] || "模板"}</span></div>
     <h3>${e(displayName(entry))}</h3><p class="card-task">${e(entry.task)}</p><div class="tags"><span class="tag">${entry.test_points.length} 个测试点</span>${entry.required_capabilities.map(tag => `<span class="tag">${e(tag)}</span>`).join("")}</div>
     <div class="card-bottom"><span class="ref mono" title="${e(entry.environment)}">${e(shortId(entry.environment))}</span><div class="card-actions"><button class="button quiet small" data-action="detail" data-ref="${e(entry.environment)}">详情</button><button class="button small" data-action="load" data-ref="${e(entry.environment)}">加载整套 →</button></div></div></article>`
   ).join("") : '<div class="muted full">没有找到匹配的整套测试环境。</div>';
@@ -201,12 +264,17 @@ async function refresh() {
 }
 
 async function loadDefinition(ref) {
+  if (state.selected?.communityVersion && state.selected.ref === ref) {
+    return structuredClone(state.selected.definition);
+  }
   const listed = state.environments.some(entry => entry.environment === ref && entry.test_points);
   const saved = await api((listed ? "/v1/environment-suites/" : "/v1/environments/") + refPath(ref));
   return listed ? saved.definition : saved;
 }
 
 async function selectEnvironment(ref) {
+  if (state.selected?.communityVersion && ref === state.selected.ref) return navigate("workbench");
+  if (location.search) clearReleaseLink();
   const raw = await loadDefinition(ref);
   const suite = Boolean(raw.test_points) || /^(private|public):/.test(ref);
   const definition = suite ? asPackage(raw) : raw;
@@ -219,14 +287,19 @@ async function selectEnvironment(ref) {
 
 function renderWorkbench() {
   const selected = state.selected;
-  main.innerHTML = heading("配置一次新的测试", "每次运行都从独立初态开始，按环境中的目标与门槛验收。");
+  main.innerHTML = heading("测试工作台", "接入模型或智能体，从独立初态验证整套业务流程。");
   if (!selected) {
+    if (state.communityError) {
+      main.innerHTML += empty("未能加载社区版本", e(state.communityError), "retry-release", "重试");
+      return;
+    }
     main.innerHTML += empty("先选择测试环境", "从环境市场加载模板，或保存自己创建的环境。");
     return;
   }
   const definition = selected.suite ? selected.info : selected.definition;
   const single = selected.suite && definition.test_points.length === 1;
   const mode = state.model.mode;
+  if (selected.communityVersion) main.innerHTML += `<p class="notice">社区版本 v${e(selected.communityVersion)} · ${e(definition.name)} · 已加载 ${definition.test_points.length} 个测试点</p>`;
   main.innerHTML += `<div class="two-col"><section class="panel"><div class="panel-title"><h2>接入测试对象</h2><span class="badge">${single ? "单点用例" : selected.suite ? "整套环境测试" : "独立测试空间"}</span></div>
     <div class="tabs"><button data-mode="model" class="${mode === "model" ? "active" : ""}">模型 API</button><button data-mode="agent" class="${mode === "agent" ? "active" : ""}">自己的智能体</button></div>
     <form id="run-form"><div class="form-grid" style="margin-top:22px">
@@ -384,7 +457,15 @@ async function submitRun(event) {
       if (!await checkModelConnection()) return;
     }
     if (submitSession !== state.session || !form.isConnected || selected !== state.selected) return;
-    if (selected.suite) return await submitSuite(form, selected, agentName);
+    if (selected.suite) {
+      let ref = selected.ref;
+      if (selected.communityVersion) {
+        const stored = await api("/v1/environments", selected.definition);
+        if (submitSession !== state.session || !form.isConnected || selected !== state.selected) return;
+        ref = stored.environment;
+      }
+      return await submitSuite(form, selected, agentName, ref);
+    }
     if (state.model.mode === "agent") {
       const space = await api("/v1/spaces", { environment: selected.ref, agent_name: agentName, capabilities: declaredCapabilities() });
       const text = `TRIALOOM_URL=${location.origin}\nTRIALOOM_SPACE_ID=${space.space_id}\nTRIALOOM_AGENT_TOKEN=${space.agent_token}`;
@@ -449,7 +530,7 @@ async function submitRun(event) {
   }
 }
 
-async function submitSuite(form, selected, agentName) {
+async function submitSuite(form, selected, agentName, ref = selected.ref) {
   const button = form.querySelector('button[type="submit"]');
   button.disabled = true;
   const session = state.session;
@@ -460,7 +541,7 @@ async function submitSuite(form, selected, agentName) {
   };
   try {
     const test = await api("/v1/suites", {
-      environment: selected.ref, agent_name: agentName,
+      environment: ref, agent_name: agentName,
       repeat: mode === "model" ? Number(state.model.repeat) : 1, capabilities: declaredCapabilities(),
     });
     if (mode === "agent") {
@@ -503,7 +584,7 @@ function renderSpaces() {
   const children = new Set(state.suites.flatMap(suite => suite.space_ids));
   const rows = state.spaces.filter(row => !children.has(row.space_id));
   document.querySelector("#active-count").textContent = rows.filter(row => row.status === "RUNNING").length + state.suites.filter(suite => suite.status === "RUNNING").length || "";
-  main.innerHTML = heading("查看每一次运行", "跟踪独立空间中的工具调用，保留成功与失败的完整验收记录。",
+  main.innerHTML = heading("运行记录", "跟踪测试进度，打开记录查看工具调用与业务结论。",
     '<button class="button" data-action="refresh">↻ 刷新记录</button><button class="button primary" data-action="workbench">＋ 新的测试</button>') +
     (state.batch ? `<div class="notice"><div class="batch-progress"><span>本批测试 · 正在执行 ${state.batch.index} / ${state.batch.count}</span><button class="button small" data-action="stop-batch">停止本批</button></div><div class="progress-track"><div class="progress-fill" style="--progress:${Math.round(state.batch.index / state.batch.count * 100)}%"></div></div></div>` : "") +
     `${renderSuiteHistory()}<div class="panel" id="independent-runs" style="padding:0"><div class="toolbar" style="padding:18px 20px;margin:0"><span class="muted">${rows.length} 个独立测试记录</span><button class="button small" data-action="aggregate" ${state.checked.size ? "" : "disabled"}>汇总所选 ${state.checked.size || ""} 次测试 →</button></div><div class="table-wrap"><table><thead><tr><th>选择</th><th>测试空间 / 场景</th><th>运行标识</th><th>执行结果</th><th>调用次数</th><th>目标得分</th><th>操作</th></tr></thead><tbody>${rows.map(row =>
@@ -540,6 +621,20 @@ function renderBlockers(blockers) {
   return (blockers || []).map(code => e(blockerNames[code] || code)).join("、");
 }
 
+function renderGoalTotals(counts) {
+  if (!counts) return '<p class="hint">此版本尚未提供整套目标摘要，请查看每条流程的目标证据。</p>';
+  const categories = [
+    ["completed", "已完成", counts.completed], ["unmet", "未完成", counts.unmet],
+    ["unverified", "证据不足", counts.unverified],
+  ];
+  const segments = categories.filter(([, , count]) => count > 0)
+    .map(([kind, , count]) => `<i class="${kind}" style="flex-grow:${Number(count)}"></i>`).join("");
+  const totals = categories.map(([kind, label, count]) =>
+    `<span class="${kind}">${label} <strong>${e(count)}</strong></span>`).join("");
+  return `<div class="goal-strip" aria-hidden="true">${segments}</div><div class="goal-totals">${totals}</div>
+    <p class="hint">统计仅含已有评分的目标。另有 ${e(counts.unscored_points)} 条流程 / 轮次未评分。</p>`;
+}
+
 function renderSuiteInsights(suite) {
   const counts = suite.goal_summary;
   const groups = suite.summary.groups || [];
@@ -561,7 +656,7 @@ function renderSuiteInsights(suite) {
     ${missing ? `<div class="notice">还有 ${missing} 条流程 / 轮次没有评分证据${suite.status === "RUNNING" ? "，请等待执行或让智能体继续领取任务" : "，需重新加载环境补充测试"}。这些流程不计为已完成目标，也不直接判作目标失败。</div>` : ""}
     <div class="table-wrap"><table><thead><tr><th>流程 / 规则组</th><th>样本数 / 最低要求</th><th>达标次数</th><th>达标比例 / 要求</th><th>判断依据</th></tr></thead><tbody>${groups.map(group => `<tr><td>${e(groupName(group))}<div>${badge(group.decision)}</div></td><td>${group.runs} / ${group.rubric.minimum_runs}</td><td>${group.qualified_runs} / ${group.runs}</td><td>${(group.success_rate * 100).toFixed(1)}% / ${(group.rubric.minimum_success_rate * 100).toFixed(1)}%</td><td>${e(reason(group))}</td></tr>`).join("") || '<tr><td colspan="5">尚无已评分运行，不能判断是否满足业务门槛。</td></tr>'}</tbody></table></div></section>
     <section class="panel"><div class="panel-title"><h2>整套目标完成情况</h2><small>按流程与轮次计数</small></div>
-    ${counts ? `<div class="goal-totals"><span>已完成 <strong>${counts.completed}</strong></span><span>未完成 <strong>${counts.unmet}</strong></span><span>证据不足 <strong>${counts.unverified}</strong></span></div><p class="hint">以上统计来自已有评分；另有 ${counts.unscored_points} 条流程 / 轮次未评分。</p>` : '<p class="hint">此版本尚未提供整套目标摘要，请查看每条流程的目标证据。</p>'}
+    ${renderGoalTotals(counts)}
     ${suite.test_points.map(point => {
       const goals = point.goals;
       const completed = goals?.filter(goal => goal.status === "COMPLETED").length || 0;
@@ -584,7 +679,7 @@ async function showReport(sid, ids = [sid]) {
 
 function renderReport() {
   if (state.report?.suite) return renderSuiteReport(state.report.suite);
-  main.innerHTML = heading("用目标判断业务表现", "查看完成情况、实际状态和证据，按设定门槛给出验收结论。",
+  main.innerHTML = heading("验收报告", "查看完成情况、实际状态和证据，按设定门槛给出验收结论。",
     '<button class="button" data-action="spaces">选择其他运行</button>');
   const data = state.report;
   if (!data?.result) {
@@ -665,9 +760,9 @@ function startingChoices() {
     `<option value="${e(item.environment)}">${e(displayName(item))} · ${e(visibilityNames[item.visibility])}</option>`
   ).join("");
   return `<section class="panel"><h2>从哪里开始？</h2>
-    <div class="start-options"><div><h3>从空白开始</h3><p>写下业务任务和期望结果，再添加异常情况。</p>
+    <div class="start-options"><div><div class="choice-plate">${instrument("editor")}</div><h3>从空白开始</h3><p>写下业务任务和期望结果，再添加异常情况。</p>
     <button class="button primary" data-action="blank">创建空白环境</button></div>
-    <div><h3>跟随客服示例</h3><p>用三种工单练习设置数据和通过条件。</p>
+    <div><div class="choice-plate">${instrument("support")}</div><h3>跟随客服示例</h3><p>用三种工单练习设置数据和通过条件。</p>
     <button class="button" data-action="sample">使用客服示例</button></div></div>
     ${options ? `<div class="dialog-section"><label>复用已有环境<select id="starting-template">${options}</select></label>
     <div class="inline-actions"><button class="button" data-action="use-template">以此为模板创建</button>
@@ -943,7 +1038,7 @@ async function openScorePreview() {
 }
 
 function renderEditor() {
-  main.innerHTML = heading("创建一整套业务测试环境", "先定义环境，再添加正常流程、异常分支及各流程必须完成的目标。",
+  main.innerHTML = heading("环境设计室", "定义业务流程、异常分支，以及每个测试点必须完成的目标。",
     '<a class="button" href="/console/environment-handbook.md" download>下载 AI 搭建手册</a><button class="button" data-action="import">导入整套 JSON</button><button class="button" data-action="new">选择起点</button>') +
     '<input type="file" id="import-file" class="hidden" accept=".json,application/json">';
   if (!state.draft || state.choosing) {
@@ -1140,7 +1235,8 @@ function download(name, data) {
 }
 
 async function detail(ref) {
-  const suite = state.environments.find(entry => entry.environment === ref);
+  const suite = state.selected?.communityVersion && state.selected.ref === ref
+    ? state.selected.info : state.environments.find(entry => entry.environment === ref);
   if (suite) {
     const content = document.querySelector("#details-content");
     content.innerHTML = `<div class="dialog-head"><h2 id="details-title">${e(suite.name)}</h2><button class="icon-button close-dialog" aria-label="关闭">×</button></div><span class="badge">${visibilityNames[suite.visibility] || "环境"} · ${suite.test_points.length} 条流程 / 测试点</span><p class="muted" style="margin-top:16px">${e(suite.task)}</p><div class="notice">一次加载整套业务流程。每条流程中的多步操作共享状态，各流程独立验收，结果归于同一份环境报告。</div><h3>全部流程与测试点</h3><ol class="suite-points">${suite.test_points.map(point => `<li><details><summary>${e(point.name)}<span class="hint">${point.goal_count} 项验收条件</span></summary><p>${e(point.task)}</p><div class="hint">预期声明：${e(point.expected_claim)} · 最低 ${point.minimum_runs || 1} 次 · 分数门槛 ${point.minimum_score ?? 100}</div></details></li>`).join("")}</ol><div class="dialog-section"><div class="inline-actions"><button class="button" data-action="edit" data-ref="${e(ref)}">复制并编辑整套环境</button>${suite.visibility === "private" ? `<button class="button" data-action="publish" data-ref="${e(ref)}">发布整套到公共库</button>` : ""}${suite.can_withdraw ? `<button class="button danger" data-action="withdraw" data-ref="${e(ref)}">撤下整套环境</button>` : ""}</div><p class="hint">发布会公开当前服务内的整套定义，包括各流程初始数据、工具和验收条件。</p></div><div class="dialog-actions"><button class="button primary" data-action="load" data-ref="${e(ref)}">加载全部 ${suite.test_points.length} 条流程 / 测试点 →</button></div>`;
@@ -1167,7 +1263,7 @@ function resetSession() {
     account: null, members: null, model: modelDefaults(), modelCheck: null,
     connection: null, submitting: false, batch: null, environments: [], singlePoints: [],
     suites: [], spaces: [], nextCursor: null, historyRequest: null, historyPages: 1, filter: "all", search: "",
-    selected: null, draft: null, choosing: false, activePoint: 0, editorMode: "guided",
+    selected: null, draft: null, choosing: false, activePoint: 0, editorMode: "guided", communityError: "",
     report: null, summary: null, reportSpaceIds: [],
   });
   state.checked.clear();
@@ -1223,6 +1319,7 @@ async function useAccount(session) {
   try {
     if (state.account) {
       await refresh();
+      await openLinkedRelease();
       if (state.page === "users") await refreshMembers();
     }
   } finally {
@@ -1316,6 +1413,13 @@ async function submitMember(form) {
 }
 
 async function handleAction(action, button) {
+  if (action === "retry-release") { await openLinkedRelease(); render(); return; }
+  if (action === "cutaway") {
+    const open = button.closest("figure").classList.toggle("cutaway");
+    button.setAttribute("aria-pressed", String(open));
+    button.textContent = open ? "返回插画 ↙" : "结构线稿 ↗";
+    return;
+  }
   if (action === "check-model") return checkModelConnection();
   if (action === "check-agent") return checkAgentConnection();
   if (action === "download-connection" && state.connection) {
@@ -1509,7 +1613,21 @@ document.querySelector("#account-dialog").addEventListener("close", event => {
 document.querySelector("#issued-key-dialog").addEventListener("close", event => {
   if (!event.target.open) document.querySelector("#issued-key").value = "";
 });
-document.querySelector("#menu").addEventListener("click", () => document.querySelector(".sidebar").classList.toggle("open"));
+document.querySelector("#menu").addEventListener("click", () => {
+  document.querySelector(".sidebar").classList.add("open");
+  document.querySelector("#menu").setAttribute("aria-expanded", "true");
+  document.querySelector(".sidebar .active")?.focus();
+});
+document.querySelector("#nav-dismiss").addEventListener("click", () => {
+  closeNavigation();
+  document.querySelector("#menu").focus();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && document.querySelector(".sidebar").classList.contains("open")) {
+    closeNavigation();
+    document.querySelector("#menu").focus();
+  }
+});
 document.querySelector("#service-location").textContent = location.host;
 window.addEventListener("hashchange", () => {
   const page = location.hash.slice(1);

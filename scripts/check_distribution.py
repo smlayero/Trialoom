@@ -19,8 +19,10 @@ def main() -> None:
             raise ValueError("source distribution contains a local cache or runtime artifact")
         if not any(path.as_posix().endswith("src/trialoom/snapshots.py") for path in sources):
             raise ValueError("source distribution is missing checkpoint support")
-        if not any(path.as_posix().endswith("src/trialoom/web/dist/app.js") for path in sources):
-            raise ValueError("source distribution is missing the console")
+        for asset in ("app.js", "instruments.js", "test-rig.webp"):
+            suffix = f"/src/trialoom/web/dist/{asset}"
+            if not any(path.as_posix().endswith(suffix) for path in sources):
+                raise ValueError(f"source distribution is missing {asset}")
         for required in ("LICENSE", "scripts/wsl.sh", "scripts/wsl.ps1", "docs/WSL.md"):
             if not any(path.as_posix().partition("/")[2] == required for path in sources):
                 raise ValueError(f"source distribution is missing {required}")
@@ -39,6 +41,8 @@ def main() -> None:
             "trialoom/web/dist/index.html",
             "trialoom/web/dist/styles.css",
             "trialoom/web/dist/app.js",
+            "trialoom/web/dist/instruments.js",
+            "trialoom/web/dist/test-rig.webp",
             "trialoom/web/dist/seed.json",
             "trialoom/web/dist/environment-handbook.md",
             "trialoom/scenarios/authoring.py",

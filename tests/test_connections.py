@@ -39,10 +39,12 @@ def test_authoring_checks_full_suite_without_echoing_initial_data(tmp_path):
     assert "64 KiB" in str(validate_environment_file(path))
 
 
-async def test_downloaded_handbook_example_imports_and_runs_via_suite_bridge(tmp_path):
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["LF", "CRLF"])
+async def test_downloaded_handbook_example_imports_and_runs_via_suite_bridge(tmp_path, newline):
     def download(url):
         with urlopen(url + "/console/environment-handbook.md", timeout=10) as response:
-            return response.read().decode("utf-8")
+            handbook = response.read().decode("utf-8")
+            return newline.join(handbook.splitlines())
 
     def cli(*args, token=None):
         env = dict(os.environ)

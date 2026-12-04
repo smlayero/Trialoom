@@ -12,6 +12,8 @@ function accountView(replies) {
   const storage = new Map();
   const requests = [];
   const context = vm.createContext({
+    location: new URL('http://127.0.0.1/'),
+    URLSearchParams,
     document: {
       querySelector(id) {
         if (!elements.has(id)) elements.set(id, {
@@ -76,6 +78,24 @@ test('automatic history refresh keeps expanded pages and requests only suite sum
   assert.deepEqual(Array.from(state.spaces, row => row.space_id), rows.map(row => row.space_id));
   assert.equal(state.nextCursor, null);
   assert.ok(requests.every(r => !r.path.endsWith('/result') && r.path !== '/v1/suites'));
+});
+
+test('opening a community link loads the exact version without creating a run or a private copy', async () => {
+  const definition = {
+    name: 'Original release', description: 'Support workflows',
+    test_points: ['billing', 'technical'].map(id => ({
+      id, name: id, definition: { expected_claim: 'completed', scenario: { task: id, assertions: [1] } },
+    })),
+  };
+  const { context, state, requests } = accountView({ '/v1/community/support/v/1': definition });
+  state.account = { id: 'reader' };
+  context.location.search = '?community=support&revision=1';
+  await context.openLinkedRelease();
+  assert.equal(state.page, 'workbench');
+  assert.equal(state.selected.communityVersion, '1');
+  assert.equal(state.selected.info.name, definition.name);
+  assert.equal(state.selected.info.test_points.length, 2);
+  assert.deepEqual(requests.map(r => [r.method, r.path]), [['GET', '/v1/community/support/v/1']]);
 });
 
 test('the editor shows scores and failed goals from actual reference runs', async () => {

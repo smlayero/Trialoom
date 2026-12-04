@@ -3,6 +3,7 @@
 import asyncio
 import json
 import math
+import os
 import re
 import secrets
 from dataclasses import dataclass, field
@@ -11,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from typing import Any
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
@@ -50,6 +52,42 @@ class ApiError(Exception):
         super().__init__(message)
         self.status = status
         self.details = details
+
+
+def community_release(slug: str, revision: str) -> dict[str, Any]:
+    """Read one pinned public suite from the operator-configured community."""
+    from trialoom.integrations.remote import RemoteHTTP
+
+    origin = os.environ.get("TRIALOOM_COMMUNITY_URL", "").strip().rstrip("/")
+    if not origin:
+        raise ApiError(503, "工作台尚未绑定环境社区，可从社区下载 JSON 后导入。")
+    try:
+        client = RemoteHTTP(origin, None)
+        if urlsplit(origin).path:
+            raise ValueError("expected origin")
+    except ValueError as exc:
+        raise ApiError(503, "工作台的社区地址配置无效。") from exc
+    try:
+        with client.http.open(f"{origin}/community/{slug}/v/{revision}/download", timeout=10) as r:
+            raw = r.read(MAX_REQUEST_BYTES + 1)
+    except HTTPError as exc:
+        if exc.code == 404:
+            raise ApiError(404, "社区中找不到这个版本。") from exc
+        raise ApiError(502, "无法读取社区版本，请稍后重试。") from exc
+    except OSError as exc:
+        raise ApiError(502, "无法连接环境社区，请稍后重试。") from exc
+    if len(raw) > MAX_REQUEST_BYTES:
+        raise ApiError(413, "社区环境超过 64 KiB。")
+    try:
+        body: dict[str, Any] = json.loads(raw)
+        package = EnvironmentDefinition.model_validate(body)
+        if len(package.test_points) < MIN_SUITE_WORKFLOWS:
+            raise ValueError("Expected a full suite")
+        package.check()
+    except ValueError as exc:
+        raise ApiError(422, "该版本不符合当前工作台的整套环境格式。") from exc
+    # Keep optional defaults omitted so the package stays within the import limit.
+    return body
 
 
 class Start(StrictModel):
@@ -395,6 +433,11 @@ class Service:
             if account is None or account.owner != browser_owner:
                 raise ApiError(401, "The account session changed. Sign in again.")
         owner = account.owner if account is not None else None
+        release = re.fullmatch(r"/v1/community/([a-z0-9-]{1,128})/v/([1-9][0-9]{0,9})", path)
+        if method == "GET" and release:
+            if owner is None:
+                raise ApiError(403, "User credential required")
+            return 200, await asyncio.to_thread(community_release, *release.groups())
         if (method, path) == ("GET", "/v1/accounts/me"):
             if account is None:
                 raise ApiError(401, "A valid user access key or browser session is required")
