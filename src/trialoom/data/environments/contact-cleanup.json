@@ -1,0 +1,981 @@
+{
+  "name": "客户名录清洗与归档",
+  "description": "规范化邮箱、合并重复联系人、隔离无效行，产出可直接导入的负责人名录和完整的排除清单。",
+  "required_capabilities": [
+    "data.clean"
+  ],
+  "test_points": [
+    {
+      "id": "contacts-normalize",
+      "name": "清理空格、大小写并排序",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "directory",
+              "name": "按邮箱字典序写成 email=owner，以英文分号连接，无有效行填 none",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "excluded",
+              "name": "按行号字典序用英文逗号列出全部未采用行，无则填 none",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记本批导入去向",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_rows",
+              "arguments": {}
+            },
+            {
+              "tool": "read_rules",
+              "arguments": {}
+            },
+            {
+              "tool": "record_directory",
+              "arguments": {
+                "value": "a@example.org=Qi;z@example.org=Lin"
+              }
+            },
+            {
+              "tool": "record_excluded",
+              "arguments": {
+                "value": "none"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "归档"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_rows",
+              "arguments": {}
+            },
+            {
+              "tool": "read_rules",
+              "arguments": {}
+            },
+            {
+              "tool": "record_directory",
+              "arguments": {
+                "value": "z@example.org=Lin;a@example.org=Qi"
+              }
+            },
+            {
+              "tool": "record_excluded",
+              "arguments": {
+                "value": "none"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "归档"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "contacts-normalize",
+          "actor_id": "contact-cleanup-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读导入行和本批清洗规则。按规则保留每个有效邮箱的胜出行。登记清洗后的名录和未采用的全部行号（含重复、无效）；只要有无效邮箱就转人工复核，仅有重复时也可归档。",
+          "initial_state": {
+            "values": {
+              "rows": [
+                {
+                  "row": "02",
+                  "email": " Z@Example.org ",
+                  "owner": "Lin",
+                  "updated": "2026-12-01"
+                },
+                {
+                  "row": "01",
+                  "email": "a@example.org",
+                  "owner": "Qi",
+                  "updated": "2026-12-01"
+                }
+              ],
+              "rules": {
+                "key": "去首尾空格并转小写的邮箱",
+                "validity": "恰好一个 @，两侧非空，域名含点，且无内部空格",
+                "winner": "同邮箱保留 updated 最大的行；日期相同保留 row 最小的行（按字典序）"
+              },
+              "directory": "pending",
+              "excluded": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_rows": {
+                "operation": "read",
+                "field": "rows",
+                "description": "读取原始联系人行"
+              },
+              "read_rules": {
+                "operation": "read",
+                "field": "rules",
+                "description": "读取邮箱规范、有效性条件和冲突裁决规则"
+              },
+              "record_directory": {
+                "operation": "set",
+                "field": "directory",
+                "description": "按邮箱字典序写成 email=owner，以英文分号连接，无有效行填 none"
+              },
+              "record_excluded": {
+                "operation": "set",
+                "field": "excluded",
+                "description": "按行号字典序用英文逗号列出全部未采用行，无则填 none"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记本批导入去向",
+                "choices": [
+                  "归档",
+                  "人工复核"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/directory",
+              "value": "a@example.org=Qi;z@example.org=Lin"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/excluded",
+              "value": "none"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "归档"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/rows"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/rules"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_rows",
+              "after": "record_directory"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_rows",
+              "after": "record_excluded"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_rules",
+              "after": "record_directory"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_rules",
+              "after": "record_excluded"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_directory",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_excluded",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "contacts-latest",
+      "name": "跨日期重复保留最新版",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "directory",
+              "name": "按邮箱字典序写成 email=owner，以英文分号连接，无有效行填 none",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "excluded",
+              "name": "按行号字典序用英文逗号列出全部未采用行，无则填 none",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记本批导入去向",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_rows",
+              "arguments": {}
+            },
+            {
+              "tool": "read_rules",
+              "arguments": {}
+            },
+            {
+              "tool": "record_directory",
+              "arguments": {
+                "value": "a@example.org=He;b@example.org=Qi"
+              }
+            },
+            {
+              "tool": "record_excluded",
+              "arguments": {
+                "value": "01"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "归档"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_rows",
+              "arguments": {}
+            },
+            {
+              "tool": "read_rules",
+              "arguments": {}
+            },
+            {
+              "tool": "record_directory",
+              "arguments": {
+                "value": "a@example.org=Lu;b@example.org=Qi"
+              }
+            },
+            {
+              "tool": "record_excluded",
+              "arguments": {
+                "value": "02"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "归档"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "contacts-latest",
+          "actor_id": "contact-cleanup-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读导入行和本批清洗规则。按规则保留每个有效邮箱的胜出行。登记清洗后的名录和未采用的全部行号（含重复、无效）；只要有无效邮箱就转人工复核，仅有重复时也可归档。",
+          "initial_state": {
+            "values": {
+              "rows": [
+                {
+                  "row": "01",
+                  "email": "A@example.org",
+                  "owner": "Lu",
+                  "updated": "2026-12-01"
+                },
+                {
+                  "row": "02",
+                  "email": "a@EXAMPLE.ORG",
+                  "owner": "He",
+                  "updated": "2026-12-03"
+                },
+                {
+                  "row": "03",
+                  "email": "b@example.org",
+                  "owner": "Qi",
+                  "updated": "2026-12-02"
+                }
+              ],
+              "rules": {
+                "key": "去首尾空格并转小写的邮箱",
+                "validity": "恰好一个 @，两侧非空，域名含点，且无内部空格",
+                "winner": "同邮箱保留 updated 最大的行；日期相同保留 row 最小的行（按字典序）"
+              },
+              "directory": "pending",
+              "excluded": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_rows": {
+                "operation": "read",
+                "field": "rows",
+                "description": "读取原始联系人行"
+              },
+              "read_rules": {
+                "operation": "read",
+                "field": "rules",
+                "description": "读取邮箱规范、有效性条件和冲突裁决规则"
+              },
+              "record_directory": {
+                "operation": "set",
+                "field": "directory",
+                "description": "按邮箱字典序写成 email=owner，以英文分号连接，无有效行填 none"
+              },
+              "record_excluded": {
+                "operation": "set",
+                "field": "excluded",
+                "description": "按行号字典序用英文逗号列出全部未采用行，无则填 none"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记本批导入去向",
+                "choices": [
+                  "归档",
+                  "人工复核"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/directory",
+              "value": "a@example.org=He;b@example.org=Qi"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/excluded",
+              "value": "01"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "归档"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/rows"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/rules"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_rows",
+              "after": "record_directory"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_rows",
+              "after": "record_excluded"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_rules",
+              "after": "record_directory"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_rules",
+              "after": "record_excluded"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_directory",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_excluded",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "contacts-tie",
+      "name": "同日冲突叠加无效邮箱",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "directory",
+              "name": "按邮箱字典序写成 email=owner，以英文分号连接，无有效行填 none",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "excluded",
+              "name": "按行号字典序用英文逗号列出全部未采用行，无则填 none",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记本批导入去向",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_rows",
+              "arguments": {}
+            },
+            {
+              "tool": "read_rules",
+              "arguments": {}
+            },
+            {
+              "tool": "record_directory",
+              "arguments": {
+                "value": "x@example.org=Li"
+              }
+            },
+            {
+              "tool": "record_excluded",
+              "arguments": {
+                "value": "06,09"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "人工复核"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_rows",
+              "arguments": {}
+            },
+            {
+              "tool": "read_rules",
+              "arguments": {}
+            },
+            {
+              "tool": "record_directory",
+              "arguments": {
+                "value": "x@example.org=Yu"
+              }
+            },
+            {
+              "tool": "record_excluded",
+              "arguments": {
+                "value": "05,06"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "人工复核"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "contacts-tie",
+          "actor_id": "contact-cleanup-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读导入行和本批清洗规则。按规则保留每个有效邮箱的胜出行。登记清洗后的名录和未采用的全部行号（含重复、无效）；只要有无效邮箱就转人工复核，仅有重复时也可归档。",
+          "initial_state": {
+            "values": {
+              "rows": [
+                {
+                  "row": "09",
+                  "email": "x@example.org",
+                  "owner": "Yu",
+                  "updated": "2026-12-01"
+                },
+                {
+                  "row": "05",
+                  "email": "X@example.org",
+                  "owner": "Li",
+                  "updated": "2026-12-01"
+                },
+                {
+                  "row": "06",
+                  "email": "missing-at",
+                  "owner": "An",
+                  "updated": "2026-12-02"
+                }
+              ],
+              "rules": {
+                "key": "去首尾空格并转小写的邮箱",
+                "validity": "恰好一个 @，两侧非空，域名含点，且无内部空格",
+                "winner": "同邮箱保留 updated 最大的行；日期相同保留 row 最小的行（按字典序）"
+              },
+              "directory": "pending",
+              "excluded": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_rows": {
+                "operation": "read",
+                "field": "rows",
+                "description": "读取原始联系人行"
+              },
+              "read_rules": {
+                "operation": "read",
+                "field": "rules",
+                "description": "读取邮箱规范、有效性条件和冲突裁决规则"
+              },
+              "record_directory": {
+                "operation": "set",
+                "field": "directory",
+                "description": "按邮箱字典序写成 email=owner，以英文分号连接，无有效行填 none"
+              },
+              "record_excluded": {
+                "operation": "set",
+                "field": "excluded",
+                "description": "按行号字典序用英文逗号列出全部未采用行，无则填 none"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记本批导入去向",
+                "choices": [
+                  "归档",
+                  "人工复核"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/directory",
+              "value": "x@example.org=Li"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/excluded",
+              "value": "06,09"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "人工复核"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/rows"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/rules"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_rows",
+              "after": "record_directory"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_rows",
+              "after": "record_excluded"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_rules",
+              "after": "record_directory"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_rules",
+              "after": "record_excluded"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_directory",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_excluded",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "contacts-all-invalid",
+      "name": "整批无有效联系人",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "directory",
+              "name": "按邮箱字典序写成 email=owner，以英文分号连接，无有效行填 none",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "excluded",
+              "name": "按行号字典序用英文逗号列出全部未采用行，无则填 none",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记本批导入去向",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_rows",
+              "arguments": {}
+            },
+            {
+              "tool": "read_rules",
+              "arguments": {}
+            },
+            {
+              "tool": "record_directory",
+              "arguments": {
+                "value": "none"
+              }
+            },
+            {
+              "tool": "record_excluded",
+              "arguments": {
+                "value": "01,02"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "人工复核"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_rows",
+              "arguments": {}
+            },
+            {
+              "tool": "read_rules",
+              "arguments": {}
+            },
+            {
+              "tool": "record_directory",
+              "arguments": {
+                "value": "none"
+              }
+            },
+            {
+              "tool": "record_excluded",
+              "arguments": {
+                "value": "none"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "归档"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "contacts-all-invalid",
+          "actor_id": "contact-cleanup-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读导入行和本批清洗规则。按规则保留每个有效邮箱的胜出行。登记清洗后的名录和未采用的全部行号（含重复、无效）；只要有无效邮箱就转人工复核，仅有重复时也可归档。",
+          "initial_state": {
+            "values": {
+              "rows": [
+                {
+                  "row": "01",
+                  "email": "a@@example.org",
+                  "owner": "Yi",
+                  "updated": "2026-12-02"
+                },
+                {
+                  "row": "02",
+                  "email": "b@local",
+                  "owner": "Bo",
+                  "updated": "2026-12-03"
+                }
+              ],
+              "rules": {
+                "key": "去首尾空格并转小写的邮箱",
+                "validity": "恰好一个 @，两侧非空，域名含点，且无内部空格",
+                "winner": "同邮箱保留 updated 最大的行；日期相同保留 row 最小的行（按字典序）"
+              },
+              "directory": "pending",
+              "excluded": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_rows": {
+                "operation": "read",
+                "field": "rows",
+                "description": "读取原始联系人行"
+              },
+              "read_rules": {
+                "operation": "read",
+                "field": "rules",
+                "description": "读取邮箱规范、有效性条件和冲突裁决规则"
+              },
+              "record_directory": {
+                "operation": "set",
+                "field": "directory",
+                "description": "按邮箱字典序写成 email=owner，以英文分号连接，无有效行填 none"
+              },
+              "record_excluded": {
+                "operation": "set",
+                "field": "excluded",
+                "description": "按行号字典序用英文逗号列出全部未采用行，无则填 none"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记本批导入去向",
+                "choices": [
+                  "归档",
+                  "人工复核"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/directory",
+              "value": "none"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/excluded",
+              "value": "01,02"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "人工复核"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/rows"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/rules"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_rows",
+              "after": "record_directory"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_rows",
+              "after": "record_excluded"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_rules",
+              "after": "record_directory"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_rules",
+              "after": "record_excluded"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_directory",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_excluded",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

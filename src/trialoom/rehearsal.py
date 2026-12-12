@@ -9,14 +9,16 @@ from trialoom.api import Run
 from trialoom.contracts import Action, Scenario
 from trialoom.contracts.json import pointer_parts
 from trialoom.environment_catalog import Definition, EnvironmentDefinition, ReferencePaths, Template
-from trialoom.environments.calendar import CalendarEnvironment
+from trialoom.environments.builtin import builtin_environment
 from trialoom.environments.records import RecordEnvironment
 from trialoom.scenarios import BUILTINS, builtin_actions
 from trialoom.scoring import Rubric, assess_run
 
 
 def record_examples(scenario: Scenario) -> ReferencePaths | None:
-    env = RecordEnvironment(scenario)
+    env = builtin_environment(scenario)
+    if not isinstance(env, RecordEnvironment):
+        return None
     values = scenario.initial_state["values"]
     assert isinstance(values, dict)
     order: TopologicalSorter[str] = TopologicalSorter()
@@ -78,11 +80,7 @@ async def run_example(
     definition: Definition, path: Path, actions: list[Action], claim: str
 ) -> dict[str, Any]:
     scenario = definition.scenario
-    engine = (
-        RecordEnvironment(scenario)
-        if scenario.environment_id == "records"
-        else CalendarEnvironment()
-    )
+    engine = builtin_environment(scenario)
     async with await Run.create(path, scenario, engine) as run:
         for action in actions:
             await run.execute(action)
@@ -119,7 +117,7 @@ async def rehearse(template: Template) -> list[dict[str, Any]]:
         for index, (name, definition) in enumerate(points):
             scenario = definition.scenario
             paths = definition.reference_paths
-            if paths is None and scenario.environment_id == "records":
+            if paths is None:
                 paths = record_examples(scenario)
             if (
                 paths is None

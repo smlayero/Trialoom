@@ -16,10 +16,10 @@ from pydantic import (
 )
 
 from trialoom.contracts import Action, Context, Observation, Scenario
+from trialoom.contracts.http import MAX_REQUEST_BYTES, encode_request
 from trialoom.contracts.json import canonical_json, digest, pointer_parts, resolve
 from trialoom.contracts.models import StrictModel
 from trialoom.environments.records import RecordEnvironment
-from trialoom.integrations.remote import MAX_REQUEST_BYTES
 from trialoom.integrations.runner import ClaimStatus
 from trialoom.scenarios.authoring import validate_calendar_scenario
 from trialoom.scoring import Rubric
@@ -27,6 +27,8 @@ from trialoom.scoring import Rubric
 Capability = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.-]{0,63}$")]
 Capabilities = Annotated[list[Capability], Field(max_length=64)]
 MIN_SUITE_WORKFLOWS = 2
+MAX_SUITE_WORKFLOWS = 40
+MAX_SUITE_REPEAT = 10
 
 
 class Profile(StrictModel):
@@ -140,7 +142,7 @@ class EnvironmentDefinition(StrictModel):
     name: str = Field(min_length=1, max_length=128)
     description: str = Field(min_length=1, max_length=4000)
     required_capabilities: Capabilities = Field(default_factory=list)
-    test_points: list[EnvironmentPoint] = Field(min_length=1, max_length=40)
+    test_points: list[EnvironmentPoint] = Field(min_length=1, max_length=MAX_SUITE_WORKFLOWS)
 
     @field_validator("name", "description")
     @classmethod
@@ -225,17 +227,28 @@ def validation_issues(error: ValueError) -> list[dict[str, str]]:
     return [{"path": "definition", "message": str(error)}]
 
 
+def read_template_upload(path: Path) -> dict[str, object]:
+    """Check both the source file and the compact request, including legacy points."""
+    with path.open("rb") as handle:
+        raw = handle.read(MAX_REQUEST_BYTES + 1)
+    if len(raw) > MAX_REQUEST_BYTES:
+        raise ValueError("The import file exceeds 64 KiB")
+    try:
+        body = json.loads(raw.decode("utf-8-sig"))
+        if not isinstance(body, dict):
+            raise ValueError("The template must be a JSON object")
+        if len(encode_request(body)) > MAX_REQUEST_BYTES:
+            raise ValueError("The encoded upload exceeds 64 KiB")
+    except RecursionError as exc:
+        raise ValueError("The template JSON is nested too deeply") from exc
+    return body
+
+
 def validate_environment_file(path: Path) -> dict[str, object]:
     from trialoom.rehearsal import rehearse
 
     try:
-        with path.open("rb") as handle:
-            raw = handle.read(MAX_REQUEST_BYTES + 1)
-        if len(raw) > MAX_REQUEST_BYTES:
-            raise ValueError("The import file exceeds 64 KiB")
-        body = json.loads(raw.decode("utf-8-sig"))
-        if len(json.dumps(body)) > MAX_REQUEST_BYTES:
-            raise ValueError("The encoded upload exceeds 64 KiB")
+        body = read_template_upload(path)
     except (OSError, ValueError) as exc:
         return {"status": "INVALID", "issues": [{"path": "file", "message": str(exc)}]}
     try:

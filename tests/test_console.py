@@ -1,7 +1,7 @@
 import asyncio
 import json
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from threading import Event, Thread
@@ -287,9 +287,13 @@ def test_model_worker_handles_already_closed_space(tmp_path):
     from trialoom.remote import Service, catalog
 
     async def check():
-        service = Service(tmp_path, {"alice": ALICE}, catalog(), AgentBudget(), 1, 1)
-        request = ModelRequest(base_url="https://example.com/v1", model="test", api_key="ephemeral")
-        await run_model(service, "already-closed", request)
-        assert not service.model_jobs and request.api_key == ""
+        with closing(
+            Service(tmp_path, {"alice": ALICE}, catalog(), AgentBudget(), 1, 1)
+        ) as service:
+            request = ModelRequest(
+                base_url="https://example.com/v1", model="test", api_key="ephemeral"
+            )
+            await run_model(service, "already-closed", request)
+            assert not service.model_jobs and request.api_key == ""
 
     asyncio.run(check())

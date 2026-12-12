@@ -8,6 +8,7 @@ from importlib import import_module
 from typing import Any
 from urllib.error import HTTPError
 
+from trialoom.environment_catalog import MAX_SUITE_WORKFLOWS
 from trialoom.integrations.calendar import CalendarTools
 from trialoom.integrations.pydantic_ai import make_calendar_tools
 from trialoom.integrations.remote import (
@@ -17,6 +18,27 @@ from trialoom.integrations.remote import (
     run_remote_suite,
 )
 from trialoom.integrations.runner import CompletionClaim
+from trialoom.scoring import MAX_ASSESSMENT_SPACES
+
+
+async def check_batch_size(host: RemoteHTTP, environments: list[str], repeat: int) -> None:
+    """Reject oversized assessments before spending any model requests."""
+    if len(environments) * repeat * MAX_SUITE_WORKFLOWS <= MAX_ASSESSMENT_SPACES:
+        return
+    counts: dict[str, int] = {}
+    for ref in environments:
+        if ref not in counts:
+            definition = await asyncio.to_thread(host.request, f"v1/environments/{ref}")
+            counts[ref] = len(definition["test_points"]) if "test_points" in definition else 1
+    per_round = sum(counts[ref] for ref in environments)
+    planned = per_round * repeat
+    if planned > MAX_ASSESSMENT_SPACES:
+        rounds = MAX_ASSESSMENT_SPACES // per_round
+        suggestion = f"Use --repeat {rounds} or fewer." if rounds else "Select fewer environments."
+        raise ValueError(
+            f"Batch requires {planned} spaces ({per_round} per round), "
+            f"exceeding the assessment limit of {MAX_ASSESSMENT_SPACES}. {suggestion}"
+        )
 
 
 def make_model_callback(model: Any, max_requests: int) -> Any:
@@ -52,6 +74,7 @@ async def model_test(args: argparse.Namespace, host: RemoteHTTP) -> int:
     api_key = os.environ.get("TRIALOOM_API_KEY", "").strip()
     if not api_key:
         raise ValueError("Set TRIALOOM_API_KEY in the client environment")
+    await check_batch_size(host, args.environment, args.repeat)
     try:
         import_module("pydantic_ai")
         openai = import_module("openai")

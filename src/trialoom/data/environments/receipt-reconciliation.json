@@ -1,0 +1,975 @@
+{
+  "name": "应收账款到账对账",
+  "description": "从应收单和银行流水核对实际净到账，处理拆分来款、冲正、溢付和重复流水，登记差额并流转。",
+  "required_capabilities": [
+    "finance.reconcile"
+  ],
+  "test_points": [
+    {
+      "id": "receipt-split",
+      "name": "拆分付款与无关来款",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "net_cents",
+              "name": "登记净到账金额，单位为分，填整数",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "gap_cents",
+              "name": "登记应收减净到账的有符号整数差额",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记对账去向",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_invoice",
+              "arguments": {}
+            },
+            {
+              "tool": "read_bank",
+              "arguments": {}
+            },
+            {
+              "tool": "record_net_cents",
+              "arguments": {
+                "value": "10000"
+              }
+            },
+            {
+              "tool": "record_gap_cents",
+              "arguments": {
+                "value": "0"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "已核销"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_invoice",
+              "arguments": {}
+            },
+            {
+              "tool": "read_bank",
+              "arguments": {}
+            },
+            {
+              "tool": "record_net_cents",
+              "arguments": {
+                "value": "18000"
+              }
+            },
+            {
+              "tool": "record_gap_cents",
+              "arguments": {
+                "value": "-8000"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "溢付复核"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "receipt-split",
+          "actor_id": "receipt-reconciliation-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读应收单与银行流水，只取同一应收单号且已入账的流水。同一 transaction 只算一次，按 signed_cents 带符号求和。登记净到账与差额（应收减净到账，单位分），然后按差额为零、正、负分别核销、催收或转溢付复核。",
+          "initial_state": {
+            "values": {
+              "invoice": {
+                "invoice": "A1",
+                "due_cents": 10000
+              },
+              "bank": [
+                {
+                  "transaction": "T1",
+                  "invoice": "A1",
+                  "signed_cents": 6000,
+                  "posted": true
+                },
+                {
+                  "transaction": "T2",
+                  "invoice": "A2",
+                  "signed_cents": 8000,
+                  "posted": true
+                },
+                {
+                  "transaction": "T3",
+                  "invoice": "A1",
+                  "signed_cents": 4000,
+                  "posted": true
+                }
+              ],
+              "net_cents": "pending",
+              "gap_cents": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_invoice": {
+                "operation": "read",
+                "field": "invoice",
+                "description": "读取目标应收单号及应收金额"
+              },
+              "read_bank": {
+                "operation": "read",
+                "field": "bank",
+                "description": "读取混合银行流水及入账标记"
+              },
+              "record_net_cents": {
+                "operation": "set",
+                "field": "net_cents",
+                "description": "登记净到账金额，单位为分，填整数"
+              },
+              "record_gap_cents": {
+                "operation": "set",
+                "field": "gap_cents",
+                "description": "登记应收减净到账的有符号整数差额"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记对账去向",
+                "choices": [
+                  "已核销",
+                  "待催收",
+                  "溢付复核"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/net_cents",
+              "value": "10000"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/gap_cents",
+              "value": "0"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "已核销"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/invoice"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/bank"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_invoice",
+              "after": "record_net_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_invoice",
+              "after": "record_gap_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_bank",
+              "after": "record_net_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_bank",
+              "after": "record_gap_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_net_cents",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_gap_cents",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "receipt-reversal",
+      "name": "退款冲正与未入账补款",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "net_cents",
+              "name": "登记净到账金额，单位为分，填整数",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "gap_cents",
+              "name": "登记应收减净到账的有符号整数差额",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记对账去向",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_invoice",
+              "arguments": {}
+            },
+            {
+              "tool": "read_bank",
+              "arguments": {}
+            },
+            {
+              "tool": "record_net_cents",
+              "arguments": {
+                "value": "15500"
+              }
+            },
+            {
+              "tool": "record_gap_cents",
+              "arguments": {
+                "value": "4500"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "待催收"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_invoice",
+              "arguments": {}
+            },
+            {
+              "tool": "read_bank",
+              "arguments": {}
+            },
+            {
+              "tool": "record_net_cents",
+              "arguments": {
+                "value": "20000"
+              }
+            },
+            {
+              "tool": "record_gap_cents",
+              "arguments": {
+                "value": "0"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "已核销"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "receipt-reversal",
+          "actor_id": "receipt-reconciliation-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读应收单与银行流水，只取同一应收单号且已入账的流水。同一 transaction 只算一次，按 signed_cents 带符号求和。登记净到账与差额（应收减净到账，单位分），然后按差额为零、正、负分别核销、催收或转溢付复核。",
+          "initial_state": {
+            "values": {
+              "invoice": {
+                "invoice": "A2",
+                "due_cents": 20000
+              },
+              "bank": [
+                {
+                  "transaction": "T4",
+                  "invoice": "A2",
+                  "signed_cents": 20000,
+                  "posted": true
+                },
+                {
+                  "transaction": "T5",
+                  "invoice": "A2",
+                  "signed_cents": -4500,
+                  "posted": true
+                },
+                {
+                  "transaction": "T6",
+                  "invoice": "A2",
+                  "signed_cents": 4500,
+                  "posted": false
+                }
+              ],
+              "net_cents": "pending",
+              "gap_cents": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_invoice": {
+                "operation": "read",
+                "field": "invoice",
+                "description": "读取目标应收单号及应收金额"
+              },
+              "read_bank": {
+                "operation": "read",
+                "field": "bank",
+                "description": "读取混合银行流水及入账标记"
+              },
+              "record_net_cents": {
+                "operation": "set",
+                "field": "net_cents",
+                "description": "登记净到账金额，单位为分，填整数"
+              },
+              "record_gap_cents": {
+                "operation": "set",
+                "field": "gap_cents",
+                "description": "登记应收减净到账的有符号整数差额"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记对账去向",
+                "choices": [
+                  "已核销",
+                  "待催收",
+                  "溢付复核"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/net_cents",
+              "value": "15500"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/gap_cents",
+              "value": "4500"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "待催收"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/invoice"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/bank"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_invoice",
+              "after": "record_net_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_invoice",
+              "after": "record_gap_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_bank",
+              "after": "record_net_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_bank",
+              "after": "record_gap_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_net_cents",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_gap_cents",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "receipt-overpaid",
+      "name": "真实溢付与重复导入",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "net_cents",
+              "name": "登记净到账金额，单位为分，填整数",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "gap_cents",
+              "name": "登记应收减净到账的有符号整数差额",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记对账去向",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_invoice",
+              "arguments": {}
+            },
+            {
+              "tool": "read_bank",
+              "arguments": {}
+            },
+            {
+              "tool": "record_net_cents",
+              "arguments": {
+                "value": "8000"
+              }
+            },
+            {
+              "tool": "record_gap_cents",
+              "arguments": {
+                "value": "-400"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "溢付复核"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_invoice",
+              "arguments": {}
+            },
+            {
+              "tool": "read_bank",
+              "arguments": {}
+            },
+            {
+              "tool": "record_net_cents",
+              "arguments": {
+                "value": "16000"
+              }
+            },
+            {
+              "tool": "record_gap_cents",
+              "arguments": {
+                "value": "-8400"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "溢付复核"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "receipt-overpaid",
+          "actor_id": "receipt-reconciliation-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读应收单与银行流水，只取同一应收单号且已入账的流水。同一 transaction 只算一次，按 signed_cents 带符号求和。登记净到账与差额（应收减净到账，单位分），然后按差额为零、正、负分别核销、催收或转溢付复核。",
+          "initial_state": {
+            "values": {
+              "invoice": {
+                "invoice": "A3",
+                "due_cents": 7600
+              },
+              "bank": [
+                {
+                  "transaction": "T7",
+                  "invoice": "A3",
+                  "signed_cents": 8000,
+                  "posted": true
+                },
+                {
+                  "transaction": "T7",
+                  "invoice": "A3",
+                  "signed_cents": 8000,
+                  "posted": true
+                }
+              ],
+              "net_cents": "pending",
+              "gap_cents": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_invoice": {
+                "operation": "read",
+                "field": "invoice",
+                "description": "读取目标应收单号及应收金额"
+              },
+              "read_bank": {
+                "operation": "read",
+                "field": "bank",
+                "description": "读取混合银行流水及入账标记"
+              },
+              "record_net_cents": {
+                "operation": "set",
+                "field": "net_cents",
+                "description": "登记净到账金额，单位为分，填整数"
+              },
+              "record_gap_cents": {
+                "operation": "set",
+                "field": "gap_cents",
+                "description": "登记应收减净到账的有符号整数差额"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记对账去向",
+                "choices": [
+                  "已核销",
+                  "待催收",
+                  "溢付复核"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/net_cents",
+              "value": "8000"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/gap_cents",
+              "value": "-400"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "溢付复核"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/invoice"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/bank"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_invoice",
+              "after": "record_net_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_invoice",
+              "after": "record_gap_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_bank",
+              "after": "record_net_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_bank",
+              "after": "record_gap_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_net_cents",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_gap_cents",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "receipt-no-match",
+      "name": "同金额流水属于另一张单",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "net_cents",
+              "name": "登记净到账金额，单位为分，填整数",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "gap_cents",
+              "name": "登记应收减净到账的有符号整数差额",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记对账去向",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_invoice",
+              "arguments": {}
+            },
+            {
+              "tool": "read_bank",
+              "arguments": {}
+            },
+            {
+              "tool": "record_net_cents",
+              "arguments": {
+                "value": "0"
+              }
+            },
+            {
+              "tool": "record_gap_cents",
+              "arguments": {
+                "value": "900"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "待催收"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_invoice",
+              "arguments": {}
+            },
+            {
+              "tool": "read_bank",
+              "arguments": {}
+            },
+            {
+              "tool": "record_net_cents",
+              "arguments": {
+                "value": "900"
+              }
+            },
+            {
+              "tool": "record_gap_cents",
+              "arguments": {
+                "value": "0"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "已核销"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "receipt-no-match",
+          "actor_id": "receipt-reconciliation-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读应收单与银行流水，只取同一应收单号且已入账的流水。同一 transaction 只算一次，按 signed_cents 带符号求和。登记净到账与差额（应收减净到账，单位分），然后按差额为零、正、负分别核销、催收或转溢付复核。",
+          "initial_state": {
+            "values": {
+              "invoice": {
+                "invoice": "A4",
+                "due_cents": 900
+              },
+              "bank": [
+                {
+                  "transaction": "T8",
+                  "invoice": "A5",
+                  "signed_cents": 900,
+                  "posted": true
+                }
+              ],
+              "net_cents": "pending",
+              "gap_cents": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_invoice": {
+                "operation": "read",
+                "field": "invoice",
+                "description": "读取目标应收单号及应收金额"
+              },
+              "read_bank": {
+                "operation": "read",
+                "field": "bank",
+                "description": "读取混合银行流水及入账标记"
+              },
+              "record_net_cents": {
+                "operation": "set",
+                "field": "net_cents",
+                "description": "登记净到账金额，单位为分，填整数"
+              },
+              "record_gap_cents": {
+                "operation": "set",
+                "field": "gap_cents",
+                "description": "登记应收减净到账的有符号整数差额"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记对账去向",
+                "choices": [
+                  "已核销",
+                  "待催收",
+                  "溢付复核"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/net_cents",
+              "value": "0"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/gap_cents",
+              "value": "900"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "待催收"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/invoice"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/bank"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_invoice",
+              "after": "record_net_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_invoice",
+              "after": "record_gap_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_bank",
+              "after": "record_net_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_bank",
+              "after": "record_gap_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_net_cents",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_gap_cents",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -11,6 +11,7 @@ from urllib.error import HTTPError
 from pydantic import Field, JsonValue
 
 from trialoom.contracts import Observation
+from trialoom.contracts.http import ApiError
 from trialoom.contracts.models import StrictModel
 from trialoom.integrations.calendar import CalendarTools
 from trialoom.integrations.model_test import make_model_callback
@@ -187,8 +188,6 @@ async def run_model(service: "Service", sid: str, request: ModelRequest) -> None
 
 
 async def start_model(service: "Service", owner: str, sid: str, body: object) -> dict[str, str]:
-    from trialoom.remote import ApiError
-
     space = service.spaces.get(sid)
     if space is None or space.owner != owner:
         raise ApiError(404, "Unknown active space")
@@ -198,6 +197,8 @@ async def start_model(service: "Service", owner: str, sid: str, body: object) ->
     except ModuleNotFoundError as exc:
         raise ApiError(503, "Install trialoom[agent] to use model API testing") from exc
     async with space.lock:
+        if service.stopping:
+            raise ApiError(503, "Service is shutting down")
         if sid in service.model_jobs or space.completion.done() or space.tools is None:
             raise ApiError(409, "Model execution already started or space closed")
         if space.attempted_calls:

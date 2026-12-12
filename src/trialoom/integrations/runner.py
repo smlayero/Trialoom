@@ -1,4 +1,4 @@
-"""Calendar callback evaluation with explicit host policy and portable evidence."""
+"""Agent callback evaluation with explicit host policy and portable evidence."""
 
 import asyncio
 from collections.abc import Awaitable, Callable
@@ -10,6 +10,7 @@ from pydantic import Field, ValidationError
 from trialoom.api import Run
 from trialoom.contracts import Scenario
 from trialoom.contracts.models import StrictModel
+from trialoom.environments.builtin import builtin_environment
 from trialoom.environments.calendar import CalendarEnvironment
 from trialoom.environments.records import RecordEnvironment
 from trialoom.integrations.calendar import CalendarTools
@@ -84,6 +85,7 @@ async def evaluate_calendar_agent(
     rubric.check(scenario)
     if not task.strip() or expected_claim not in {"completed", "blocked", "failed"}:
         raise ValueError("explicit public task and valid expected claim are required")
+    engine = builtin_environment(scenario, calendar=CalendarEnvironment)
     await asyncio.to_thread(output.mkdir, parents=True, exist_ok=False)
     claim = None
     execution: ExecutionStatus = "OK"
@@ -91,11 +93,10 @@ async def evaluate_calendar_agent(
     attempted = 0
     active = True
     exhausted = False
-    records_env = RecordEnvironment(scenario) if scenario.environment_id == "records" else None
     async with await Run.create(
         output / "run.sqlite3",
         scenario,
-        records_env or CalendarEnvironment(),
+        engine,
         implementation=implementation,
     ) as run:
 
@@ -106,14 +107,14 @@ async def evaluate_calendar_agent(
             attempted += 1
             if attempted > budget.max_calls:
                 exhausted = True
-                raise ToolBudgetExceeded("calendar tool budget exhausted")
+                raise ToolBudgetExceeded("tool budget exhausted")
 
         catalog = (
             {
-                name: (records_env.tools[name].description, schema)
-                for name, schema in records_env.schemas().items()
+                name: (engine.tools[name].description, schema)
+                for name, schema in engine.schemas().items()
             }
-            if records_env
+            if isinstance(engine, RecordEnvironment)
             else None
         )
         public = CalendarTools(run.call, before_invoke=before_invoke, catalog=catalog)

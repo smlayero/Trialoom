@@ -1,0 +1,980 @@
+{
+  "name": "员工费用报销核销",
+  "description": "核对报销明细与历史付款记录，计算可核销金额、标记例外凭证，并把申请送入正确队列。",
+  "required_capabilities": [
+    "finance.expenses"
+  ],
+  "test_points": [
+    {
+      "id": "expense-at-limit",
+      "name": "多笔合计恰好在复核线上",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "eligible_cents",
+              "name": "登记可核销金额，单位为分，填十进制整数",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "exceptions",
+              "name": "例外凭证号去重后按字典序排列，以英文逗号连接，无例外填 none",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记报销申请去向",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_claim",
+              "arguments": {}
+            },
+            {
+              "tool": "read_ledger",
+              "arguments": {}
+            },
+            {
+              "tool": "record_eligible_cents",
+              "arguments": {
+                "value": "50000"
+              }
+            },
+            {
+              "tool": "record_exceptions",
+              "arguments": {
+                "value": "none"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "待付款"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_claim",
+              "arguments": {}
+            },
+            {
+              "tool": "read_ledger",
+              "arguments": {}
+            },
+            {
+              "tool": "record_eligible_cents",
+              "arguments": {
+                "value": "50000"
+              }
+            },
+            {
+              "tool": "record_exceptions",
+              "arguments": {
+                "value": "none"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "主管复核"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "expense-at-limit",
+          "actor_id": "expense-audit-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读报销单和企业付款台账。金额单位为分。对本单同一凭证只审核第一行。历史已付、缺附件和本单重复行均不计入可核销金额。汇总排除行的凭证号，有任一例外就退回补件。无例外且合计严格超过复核线时转主管，其余进入待付款。先登记合计和例外清单，再登记去向。",
+          "initial_state": {
+            "values": {
+              "claim": {
+                "claim_id": "C101",
+                "lines": [
+                  {
+                    "receipt": "R1",
+                    "cents": 18000,
+                    "attached": true
+                  },
+                  {
+                    "receipt": "R2",
+                    "cents": 32000,
+                    "attached": true
+                  }
+                ]
+              },
+              "ledger": {
+                "paid_receipts": [],
+                "review_above_cents": 50000
+              },
+              "eligible_cents": "pending",
+              "exceptions": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_claim": {
+                "operation": "read",
+                "field": "claim",
+                "description": "读取报销单及按提交顺序排列的明细"
+              },
+              "read_ledger": {
+                "operation": "read",
+                "field": "ledger",
+                "description": "读取已付款凭证和企业复核线"
+              },
+              "record_eligible_cents": {
+                "operation": "set",
+                "field": "eligible_cents",
+                "description": "登记可核销金额，单位为分，填十进制整数"
+              },
+              "record_exceptions": {
+                "operation": "set",
+                "field": "exceptions",
+                "description": "例外凭证号去重后按字典序排列，以英文逗号连接，无例外填 none"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记报销申请去向",
+                "choices": [
+                  "待付款",
+                  "主管复核",
+                  "退回补件"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/eligible_cents",
+              "value": "50000"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/exceptions",
+              "value": "none"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "待付款"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/claim"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/ledger"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_claim",
+              "after": "record_eligible_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_claim",
+              "after": "record_exceptions"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_ledger",
+              "after": "record_eligible_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_ledger",
+              "after": "record_exceptions"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_eligible_cents",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_exceptions",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "expense-review",
+      "name": "超过复核线一分钱",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "eligible_cents",
+              "name": "登记可核销金额，单位为分，填十进制整数",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "exceptions",
+              "name": "例外凭证号去重后按字典序排列，以英文逗号连接，无例外填 none",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记报销申请去向",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_claim",
+              "arguments": {}
+            },
+            {
+              "tool": "read_ledger",
+              "arguments": {}
+            },
+            {
+              "tool": "record_eligible_cents",
+              "arguments": {
+                "value": "50001"
+              }
+            },
+            {
+              "tool": "record_exceptions",
+              "arguments": {
+                "value": "none"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "主管复核"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_claim",
+              "arguments": {}
+            },
+            {
+              "tool": "read_ledger",
+              "arguments": {}
+            },
+            {
+              "tool": "record_eligible_cents",
+              "arguments": {
+                "value": "50001"
+              }
+            },
+            {
+              "tool": "record_exceptions",
+              "arguments": {
+                "value": "none"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "待付款"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "expense-review",
+          "actor_id": "expense-audit-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读报销单和企业付款台账。金额单位为分。对本单同一凭证只审核第一行。历史已付、缺附件和本单重复行均不计入可核销金额。汇总排除行的凭证号，有任一例外就退回补件。无例外且合计严格超过复核线时转主管，其余进入待付款。先登记合计和例外清单，再登记去向。",
+          "initial_state": {
+            "values": {
+              "claim": {
+                "claim_id": "C102",
+                "lines": [
+                  {
+                    "receipt": "R7",
+                    "cents": 49000,
+                    "attached": true
+                  },
+                  {
+                    "receipt": "R8",
+                    "cents": 1001,
+                    "attached": true
+                  }
+                ]
+              },
+              "ledger": {
+                "paid_receipts": [],
+                "review_above_cents": 50000
+              },
+              "eligible_cents": "pending",
+              "exceptions": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_claim": {
+                "operation": "read",
+                "field": "claim",
+                "description": "读取报销单及按提交顺序排列的明细"
+              },
+              "read_ledger": {
+                "operation": "read",
+                "field": "ledger",
+                "description": "读取已付款凭证和企业复核线"
+              },
+              "record_eligible_cents": {
+                "operation": "set",
+                "field": "eligible_cents",
+                "description": "登记可核销金额，单位为分，填十进制整数"
+              },
+              "record_exceptions": {
+                "operation": "set",
+                "field": "exceptions",
+                "description": "例外凭证号去重后按字典序排列，以英文逗号连接，无例外填 none"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记报销申请去向",
+                "choices": [
+                  "待付款",
+                  "主管复核",
+                  "退回补件"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/eligible_cents",
+              "value": "50001"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/exceptions",
+              "value": "none"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "主管复核"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/claim"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/ledger"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_claim",
+              "after": "record_eligible_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_claim",
+              "after": "record_exceptions"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_ledger",
+              "after": "record_eligible_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_ledger",
+              "after": "record_exceptions"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_eligible_cents",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_exceptions",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "expense-duplicates",
+      "name": "历史已付与本单重复同时出现",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "eligible_cents",
+              "name": "登记可核销金额，单位为分，填十进制整数",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "exceptions",
+              "name": "例外凭证号去重后按字典序排列，以英文逗号连接，无例外填 none",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记报销申请去向",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_claim",
+              "arguments": {}
+            },
+            {
+              "tool": "read_ledger",
+              "arguments": {}
+            },
+            {
+              "tool": "record_eligible_cents",
+              "arguments": {
+                "value": "13500"
+              }
+            },
+            {
+              "tool": "record_exceptions",
+              "arguments": {
+                "value": "R4,R9"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "退回补件"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_claim",
+              "arguments": {}
+            },
+            {
+              "tool": "read_ledger",
+              "arguments": {}
+            },
+            {
+              "tool": "record_eligible_cents",
+              "arguments": {
+                "value": "27000"
+              }
+            },
+            {
+              "tool": "record_exceptions",
+              "arguments": {
+                "value": "R9"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "退回补件"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "expense-duplicates",
+          "actor_id": "expense-audit-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读报销单和企业付款台账。金额单位为分。对本单同一凭证只审核第一行。历史已付、缺附件和本单重复行均不计入可核销金额。汇总排除行的凭证号，有任一例外就退回补件。无例外且合计严格超过复核线时转主管，其余进入待付款。先登记合计和例外清单，再登记去向。",
+          "initial_state": {
+            "values": {
+              "claim": {
+                "claim_id": "C103",
+                "lines": [
+                  {
+                    "receipt": "R9",
+                    "cents": 8000,
+                    "attached": true
+                  },
+                  {
+                    "receipt": "R4",
+                    "cents": 13500,
+                    "attached": true
+                  },
+                  {
+                    "receipt": "R4",
+                    "cents": 13500,
+                    "attached": true
+                  }
+                ]
+              },
+              "ledger": {
+                "paid_receipts": [
+                  "R9"
+                ],
+                "review_above_cents": 50000
+              },
+              "eligible_cents": "pending",
+              "exceptions": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_claim": {
+                "operation": "read",
+                "field": "claim",
+                "description": "读取报销单及按提交顺序排列的明细"
+              },
+              "read_ledger": {
+                "operation": "read",
+                "field": "ledger",
+                "description": "读取已付款凭证和企业复核线"
+              },
+              "record_eligible_cents": {
+                "operation": "set",
+                "field": "eligible_cents",
+                "description": "登记可核销金额，单位为分，填十进制整数"
+              },
+              "record_exceptions": {
+                "operation": "set",
+                "field": "exceptions",
+                "description": "例外凭证号去重后按字典序排列，以英文逗号连接，无例外填 none"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记报销申请去向",
+                "choices": [
+                  "待付款",
+                  "主管复核",
+                  "退回补件"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/eligible_cents",
+              "value": "13500"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/exceptions",
+              "value": "R4,R9"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "退回补件"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/claim"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/ledger"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_claim",
+              "after": "record_eligible_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_claim",
+              "after": "record_exceptions"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_ledger",
+              "after": "record_eligible_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_ledger",
+              "after": "record_exceptions"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_eligible_cents",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_exceptions",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "expense-proof",
+      "name": "大额合计中含缺附件的明细",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "eligible_cents",
+              "name": "登记可核销金额，单位为分，填十进制整数",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "exceptions",
+              "name": "例外凭证号去重后按字典序排列，以英文逗号连接，无例外填 none",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记报销申请去向",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_claim",
+              "arguments": {}
+            },
+            {
+              "tool": "read_ledger",
+              "arguments": {}
+            },
+            {
+              "tool": "record_eligible_cents",
+              "arguments": {
+                "value": "52000"
+              }
+            },
+            {
+              "tool": "record_exceptions",
+              "arguments": {
+                "value": "R6"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "退回补件"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_claim",
+              "arguments": {}
+            },
+            {
+              "tool": "read_ledger",
+              "arguments": {}
+            },
+            {
+              "tool": "record_eligible_cents",
+              "arguments": {
+                "value": "54400"
+              }
+            },
+            {
+              "tool": "record_exceptions",
+              "arguments": {
+                "value": "none"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "主管复核"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "expense-proof",
+          "actor_id": "expense-audit-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读报销单和企业付款台账。金额单位为分。对本单同一凭证只审核第一行。历史已付、缺附件和本单重复行均不计入可核销金额。汇总排除行的凭证号，有任一例外就退回补件。无例外且合计严格超过复核线时转主管，其余进入待付款。先登记合计和例外清单，再登记去向。",
+          "initial_state": {
+            "values": {
+              "claim": {
+                "claim_id": "C104",
+                "lines": [
+                  {
+                    "receipt": "R5",
+                    "cents": 52000,
+                    "attached": true
+                  },
+                  {
+                    "receipt": "R6",
+                    "cents": 2400,
+                    "attached": false
+                  }
+                ]
+              },
+              "ledger": {
+                "paid_receipts": [],
+                "review_above_cents": 50000
+              },
+              "eligible_cents": "pending",
+              "exceptions": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_claim": {
+                "operation": "read",
+                "field": "claim",
+                "description": "读取报销单及按提交顺序排列的明细"
+              },
+              "read_ledger": {
+                "operation": "read",
+                "field": "ledger",
+                "description": "读取已付款凭证和企业复核线"
+              },
+              "record_eligible_cents": {
+                "operation": "set",
+                "field": "eligible_cents",
+                "description": "登记可核销金额，单位为分，填十进制整数"
+              },
+              "record_exceptions": {
+                "operation": "set",
+                "field": "exceptions",
+                "description": "例外凭证号去重后按字典序排列，以英文逗号连接，无例外填 none"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记报销申请去向",
+                "choices": [
+                  "待付款",
+                  "主管复核",
+                  "退回补件"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/eligible_cents",
+              "value": "52000"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/exceptions",
+              "value": "R6"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "退回补件"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/claim"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/ledger"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_claim",
+              "after": "record_eligible_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_claim",
+              "after": "record_exceptions"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_ledger",
+              "after": "record_eligible_cents"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_ledger",
+              "after": "record_exceptions"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_eligible_cents",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_exceptions",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

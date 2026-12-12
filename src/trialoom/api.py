@@ -1,5 +1,6 @@
 """Host composition: choose a concrete store, environment, and verifier here."""
 
+import asyncio
 import functools
 from copy import deepcopy
 from pathlib import Path
@@ -11,6 +12,7 @@ from trialoom.contracts import Environment, RunSnapshot, Scenario
 from trialoom.contracts.checkpoint import validate_history
 from trialoom.contracts.json import digest
 from trialoom.contracts.models import Checkpoint, IdempotencyRecord, RunOrigin, StepRecord
+from trialoom.environments.builtin import builtin_environment
 from trialoom.runtime import RunSession
 from trialoom.snapshots import write_checkpoint
 from trialoom.storage.sqlite import SQLiteStore
@@ -50,19 +52,18 @@ class Run(RunSession):
         return session
 
     @classmethod
-    async def open(cls, path: str | Path, environment: Environment) -> Self:
-        session = cls(SQLiteStore(Path(path)), environment)
-        try:
-            snapshot = await session.snapshot()
-            cls._check_environment(snapshot.scenario, environment)
-            environment.validate_state(snapshot.state)
-            environment.validate_actor(snapshot.state, snapshot.scenario.actor_id)
-            if digest(snapshot.scenario.model_dump(mode="json")) != snapshot.scenario_digest:
-                raise ValueError("scenario content digest does not match")
-        except BaseException:
-            await session.aclose()
-            raise
-        return session
+    async def open(cls, path: str | Path, environment: Environment | None = None) -> Self:
+        """Open a saved run, resolving its built-in engine unless one is supplied."""
+        store = SQLiteStore(Path(path))
+        snapshot = await asyncio.to_thread(store.load)
+        if digest(snapshot.scenario.model_dump(mode="json")) != snapshot.scenario_digest:
+            raise ValueError("scenario content digest does not match")
+        if environment is None:
+            environment = builtin_environment(snapshot.scenario)
+        cls._check_environment(snapshot.scenario, environment)
+        environment.validate_state(snapshot.state)
+        environment.validate_actor(snapshot.state, snapshot.scenario.actor_id)
+        return cls(store, environment)
 
     @staticmethod
     def _check_environment(scenario: Scenario, environment: Environment) -> None:

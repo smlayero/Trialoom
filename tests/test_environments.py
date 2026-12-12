@@ -23,6 +23,30 @@ def workflow_package():
     )
 
 
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "contact-cleanup",
+        "deadline-triage",
+        "expense-audit",
+        "inventory-replenishment",
+        "receipt-reconciliation",
+        "weekly-sales",
+    ],
+)
+def test_daily_environment_reference_paths_verify(ref):
+    from trialoom.environment_catalog import validate_environment_file
+
+    path = ROOT / "src/trialoom/data/environments" / f"{ref}.json"
+    result = validate_environment_file(path)
+    assert result["status"] == "VALID", result
+    assert len(result["test_points"]) == 4
+    for point in result["rehearsal"]:
+        assert point["positive"]["score"] == 100
+        assert point["negative"]["status"] == "FAIL"
+        assert point["negative"]["unmet"]
+
+
 def test_reference_examples_gate_publication_and_offline_validation(tmp_path):
     from trialoom.environment_catalog import validate_environment_file
 

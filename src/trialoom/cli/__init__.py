@@ -4,8 +4,8 @@ import json
 import os
 import secrets
 import sqlite3
-import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 from urllib.error import HTTPError
 from uuid import uuid4
@@ -13,7 +13,9 @@ from uuid import uuid4
 from trialoom import __version__
 from trialoom.api import Run
 from trialoom.contracts import Action, Scenario
+from trialoom.environments.builtin import builtin_environment
 from trialoom.environments.calendar import CalendarEnvironment
+from trialoom.provenance import source_identity
 from trialoom.reporting import export_run
 from trialoom.scenarios import (
     BUILTINS,
@@ -25,50 +27,23 @@ from trialoom.scenarios import (
 from trialoom.snapshots import load_checkpoint
 
 
-def source_identity() -> str:
-    try:
-        root = Path(__file__).resolve().parents[3]
-        if not (root / ".git").exists() or not (root / "src" / "trialoom").is_dir():
-            return "development-unidentified"
-        revision = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
-        dirty = subprocess.run(
-            ["git", "status", "--porcelain"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
-        return revision + ("-dirty" if dirty else "")
-    except (OSError, subprocess.CalledProcessError):
-        return "development-unidentified"
-
-
 async def _run(args: argparse.Namespace) -> int:
-    environment = CalendarEnvironment()
+    environment_for = partial(builtin_environment, calendar=CalendarEnvironment)
     if args.command == "scenarios":
         for name in BUILTINS:
             print(name)
         return 0
     if args.command == "tools":
-        print(json.dumps(environment.tool_schemas(), ensure_ascii=False, indent=2))
+        print(json.dumps(CalendarEnvironment().tool_schemas(), ensure_ascii=False, indent=2))
         return 0
     if args.command == "replay":
-        from trialoom.environments.records import RecordEnvironment
         from trialoom.replay import replay_checkpoint
 
         checkpoint = load_checkpoint(args.checkpoint)
         result = await replay_checkpoint(
             checkpoint,
             args.output,
-            RecordEnvironment(checkpoint.snapshot.scenario)
-            if checkpoint.snapshot.scenario.environment_id == "records"
-            else environment,
+            environment_for(checkpoint.snapshot.scenario),
             implementation=source_identity(),
         )
         print(result.model_dump_json())
@@ -88,7 +63,7 @@ async def _run(args: argparse.Namespace) -> int:
         batch = await run_baseline(
             args.manifest,
             args.output,
-            environment,
+            environment_factory=environment_for,
             case_ids=args.case,
             implementation=source_identity(),
         )
@@ -131,7 +106,7 @@ async def _run(args: argparse.Namespace) -> int:
         )
         return {"PASS": 0, "FAIL": 1, "ERROR": 2}[suite.status]
     if args.command == "snapshot":
-        async with await Run.open(args.database, environment) as run:
+        async with await Run.open(args.database) as run:
             checkpoint = await run.save_checkpoint(args.output)
         print(
             json.dumps(
@@ -149,14 +124,15 @@ async def _run(args: argparse.Namespace) -> int:
         continuation_actions = load_actions(args.actions) if args.actions else None
         output = Path(args.output)
         if args.command == "restore":
+            checkpoint = load_checkpoint(args.checkpoint)
             session = await Run.restore(
                 output / "run.sqlite3",
-                load_checkpoint(args.checkpoint),
-                environment,
+                checkpoint,
+                environment_for(checkpoint.snapshot.scenario),
                 implementation=source_identity(),
             )
         else:
-            async with await Run.open(args.database, environment) as source:
+            async with await Run.open(args.database) as source:
                 session = await source.reset(
                     output / "run.sqlite3",
                     implementation=source_identity(),
@@ -188,7 +164,7 @@ async def _run(args: argparse.Namespace) -> int:
                 else 0
             )
     if args.command in {"report", "export"}:
-        async with await Run.open(args.database, environment) as run:
+        async with await Run.open(args.database) as run:
             report = await run.report()
             if args.command == "export":
                 export_run(Path(args.output), report, await run.records())
@@ -202,6 +178,7 @@ async def _run(args: argparse.Namespace) -> int:
     else:
         scenario = load_scenario(args.scenario)
         actions = load_actions(args.actions)
+    environment = environment_for(scenario)
     output = Path(args.output) if args.output else Path("runs") / uuid4().hex
     output.mkdir(parents=True, exist_ok=True)
     async with await Run.create(
@@ -251,7 +228,10 @@ def main() -> int:
         "assess", help="Aggregate owned test evidence against business gates"
     )
     assess.add_argument("--url", default="http://127.0.0.1:8765")
-    assess.add_argument("--space", action="append", required=True)
+    evidence = assess.add_mutually_exclusive_group(required=True)
+    evidence.add_argument("--space", action="append", help="Space ID (repeatable)")
+    evidence.add_argument("--suite", action="append", help="Completed suite ID (repeatable)")
+    assess.add_argument("--workflow", help="Select one test point ID from each --suite")
     assess.add_argument("--format", choices=("json", "markdown"), default="json")
     accounts = commands.add_parser("account", help="Inspect your account and manage team members")
     accounts.add_argument("--url", default="http://127.0.0.1:8765", help="Trialoom service URL")
@@ -392,10 +372,27 @@ def main() -> int:
             return _suite_connect(args)
         if args.command == "assess":
             from trialoom.integrations.remote import owner_connection
-            from trialoom.scoring import render_summary
+            from trialoom.scoring import MAX_ASSESSMENT_SPACES, render_summary
 
+            if args.workflow is not None and not args.suite:
+                raise ValueError("--workflow requires --suite")
+            if len(args.suite or args.space) > MAX_ASSESSMENT_SPACES:
+                raise ValueError(f"Select at most {MAX_ASSESSMENT_SPACES} spaces per assessment")
+            selection = {"suite_ids": args.suite} if args.suite else {"space_ids": args.space}
+            if args.workflow is not None:
+                selection["workflow"] = args.workflow
             with owner_connection(args.url) as host:
-                summary = host.request("v1/assessments", {"space_ids": args.space})
+                try:
+                    summary = host.request("v1/assessments", selection)
+                except HTTPError as exc:
+                    with exc:
+                        try:
+                            error = json.load(exc)
+                        except ValueError:
+                            raise exc from None
+                    if not isinstance(error, dict) or not error.get("error"):
+                        raise
+                    raise ValueError(error["error"]) from exc
             print(
                 render_summary(summary)
                 if args.format == "markdown"
@@ -453,9 +450,12 @@ def _account(args: argparse.Namespace) -> int:
 
 
 def _suite_connect(args: argparse.Namespace) -> int:
+    from trialoom.environment_catalog import MAX_SUITE_REPEAT
     from trialoom.integrations.connections import create_suite_connection
     from trialoom.integrations.remote import owner_connection
 
+    if not 1 <= args.repeat <= MAX_SUITE_REPEAT:
+        raise ValueError(f"--repeat must be between 1 and {MAX_SUITE_REPEAT} for a suite")
     request: dict[str, object] = {
         "environment": args.environment,
         "agent_name": args.agent_name,
@@ -472,7 +472,11 @@ def _suite_connect(args: argparse.Namespace) -> int:
 def _templates(args: argparse.Namespace) -> int:
     from urllib.parse import quote
 
-    from trialoom.environment_catalog import MIN_SUITE_WORKFLOWS, validate_environment_file
+    from trialoom.environment_catalog import (
+        MIN_SUITE_WORKFLOWS,
+        read_template_upload,
+        validate_environment_file,
+    )
     from trialoom.integrations.remote import owner_connection
 
     if args.operation == "validate":
@@ -481,6 +485,7 @@ def _templates(args: argparse.Namespace) -> int:
         return 0 if result["status"] == "VALID" else 2
 
     route = "v1/environments"
+    upload = read_template_upload(args.file) if args.operation == "upload" else None
     data: dict[str, object]
     with owner_connection(args.url) as host:
         if args.operation == "list":
@@ -495,8 +500,8 @@ def _templates(args: argparse.Namespace) -> int:
             if args.visibility:
                 items = [item for item in items if item["visibility"] == args.visibility]
             data = {"test_points" if args.points else "environments": items}
-        elif args.operation == "upload":
-            data = host.request(route, json.loads(args.file.read_text(encoding="utf-8-sig")))
+        elif upload is not None:
+            data = host.request(route, upload)
             if args.public:
                 data["publication"] = host.request(f"{route}/{data['environment']}/publish", {})
         else:
@@ -546,6 +551,7 @@ def _serve(args: argparse.Namespace) -> int:
         local=args.local,
         administrator=args.admin,
         suite_idle_timeout=args.suite_idle_timeout,
+        implementation=source_identity(),
     )
     try:
         asyncio.run(serve(service, args.port, host=args.host))

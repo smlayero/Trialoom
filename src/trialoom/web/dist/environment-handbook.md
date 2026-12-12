@@ -29,6 +29,10 @@
 | `assertions[]` | `equals` 检查路径的预期值，`count` 检查对象或数组的数量，`unchanged` 检查初态数据是否保持原值。路径用 JSON Pointer，例如 `/values/decision`。`tool_order` 使用 `before`、`after` 两个实际工具名，要求前置工具成功后才首次调用后置工具。 |
 | `definition.scoring` | 可选，省略时按断言计分，默认满分才达标。要命名目标或调整权重时，用 `goals`，每个目标的 `checks` 是从 0 开始的断言索引。每条断言须恰好归入一个目标。可设置 `weight`、`critical`、`minimum_score`、`minimum_runs` 和 `minimum_success_rate`，后三项放在 `scoring` 顶层。 |
 
+保存时使用 UTF-8 编码。原文件和紧凑 JSON 请求各自最多 65,536 字节，中文可直接写入。若原文件过大，先去掉缩进和多余空格，再按校验提示精简数据。
+
+每条流程的 `minimum_runs` 为 1–1,000。工作台和 `suite-connect` 每套最多跑 10 轮。若业务要求超过 10 轮，请在交付说明中写明分批轮数，保持版本和运行标识一致。完成后在「运行记录」勾选各套测试，或用 `trialoom assess --suite ID1 --suite ID2` 汇总。单次汇总和单批 `model-test` 最多覆盖 1,000 个空间。跨套汇总超限时，可在 `assess` 后加 `--workflow 流程ID` 分别验收。
+
 ## 可直接导入的示例
 
 保存下方完整 JSON 为 `my-environment.json`，即可运行费用报销审核环境。

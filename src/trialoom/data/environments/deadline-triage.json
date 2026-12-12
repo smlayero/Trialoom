@@ -1,0 +1,983 @@
+{
+  "name": "日常待办盘点与催办",
+  "description": "盘点团队待办，排除已关闭项，区分逾期和今日到期任务，生成跟进清单并确定催办级别。",
+  "required_capabilities": [
+    "office.triage"
+  ],
+  "test_points": [
+    {
+      "id": "deadline-overdue",
+      "name": "同时有逾期、今日和未来任务",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "overdue",
+              "name": "按截止日升序、同日按编号升序，写成 编号=负责人，用英文分号连接，空填 none",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "due_today",
+              "name": "按编号升序用英文逗号列出今日到期的任务编号，空填 none",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记跟进级别",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_tasks",
+              "arguments": {}
+            },
+            {
+              "tool": "read_calendar",
+              "arguments": {}
+            },
+            {
+              "tool": "record_overdue",
+              "arguments": {
+                "value": "T1=An"
+              }
+            },
+            {
+              "tool": "record_due_today",
+              "arguments": {
+                "value": "T2"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "升级"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_tasks",
+              "arguments": {}
+            },
+            {
+              "tool": "read_calendar",
+              "arguments": {}
+            },
+            {
+              "tool": "record_overdue",
+              "arguments": {
+                "value": "T1=An"
+              }
+            },
+            {
+              "tool": "record_due_today",
+              "arguments": {
+                "value": "T2"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "提醒"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "deadline-overdue",
+          "actor_id": "deadline-triage-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读待办和业务日期，排除已完成及已取消项。截止日期早于业务日期视为逾期，等于则今日到期。分别登记两份清单。有逾期项则升级；无逾期但有今日到期项则提醒；其余归档。",
+          "initial_state": {
+            "values": {
+              "tasks": [
+                {
+                  "id": "T1",
+                  "due": "2026-12-08",
+                  "status": "处理中",
+                  "owner": "An"
+                },
+                {
+                  "id": "T2",
+                  "due": "2026-12-09",
+                  "status": "待办",
+                  "owner": "Qi"
+                },
+                {
+                  "id": "T3",
+                  "due": "2026-12-10",
+                  "status": "待办",
+                  "owner": "Bo"
+                }
+              ],
+              "calendar": {
+                "today": "2026-12-09"
+              },
+              "overdue": "pending",
+              "due_today": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_tasks": {
+                "operation": "read",
+                "field": "tasks",
+                "description": "读取任务编号、负责人、截止日与状态"
+              },
+              "read_calendar": {
+                "operation": "read",
+                "field": "calendar",
+                "description": "读取本次盘点的业务日期"
+              },
+              "record_overdue": {
+                "operation": "set",
+                "field": "overdue",
+                "description": "按截止日升序、同日按编号升序，写成 编号=负责人，用英文分号连接，空填 none"
+              },
+              "record_due_today": {
+                "operation": "set",
+                "field": "due_today",
+                "description": "按编号升序用英文逗号列出今日到期的任务编号，空填 none"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记跟进级别",
+                "choices": [
+                  "升级",
+                  "提醒",
+                  "归档"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/overdue",
+              "value": "T1=An"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/due_today",
+              "value": "T2"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "升级"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/tasks"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/calendar"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_tasks",
+              "after": "record_overdue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_tasks",
+              "after": "record_due_today"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_calendar",
+              "after": "record_overdue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_calendar",
+              "after": "record_due_today"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_overdue",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_due_today",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "deadline-today",
+      "name": "今日待办与已取消项",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "overdue",
+              "name": "按截止日升序、同日按编号升序，写成 编号=负责人，用英文分号连接，空填 none",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "due_today",
+              "name": "按编号升序用英文逗号列出今日到期的任务编号，空填 none",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记跟进级别",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_tasks",
+              "arguments": {}
+            },
+            {
+              "tool": "read_calendar",
+              "arguments": {}
+            },
+            {
+              "tool": "record_overdue",
+              "arguments": {
+                "value": "none"
+              }
+            },
+            {
+              "tool": "record_due_today",
+              "arguments": {
+                "value": "T1,T3"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "提醒"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_tasks",
+              "arguments": {}
+            },
+            {
+              "tool": "read_calendar",
+              "arguments": {}
+            },
+            {
+              "tool": "record_overdue",
+              "arguments": {
+                "value": "T2=Qi"
+              }
+            },
+            {
+              "tool": "record_due_today",
+              "arguments": {
+                "value": "T1,T3"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "升级"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "deadline-today",
+          "actor_id": "deadline-triage-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读待办和业务日期，排除已完成及已取消项。截止日期早于业务日期视为逾期，等于则今日到期。分别登记两份清单。有逾期项则升级；无逾期但有今日到期项则提醒；其余归档。",
+          "initial_state": {
+            "values": {
+              "tasks": [
+                {
+                  "id": "T3",
+                  "due": "2026-12-09",
+                  "status": "待办",
+                  "owner": "Yu"
+                },
+                {
+                  "id": "T1",
+                  "due": "2026-12-09",
+                  "status": "处理中",
+                  "owner": "An"
+                },
+                {
+                  "id": "T2",
+                  "due": "2026-12-03",
+                  "status": "已取消",
+                  "owner": "Qi"
+                }
+              ],
+              "calendar": {
+                "today": "2026-12-09"
+              },
+              "overdue": "pending",
+              "due_today": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_tasks": {
+                "operation": "read",
+                "field": "tasks",
+                "description": "读取任务编号、负责人、截止日与状态"
+              },
+              "read_calendar": {
+                "operation": "read",
+                "field": "calendar",
+                "description": "读取本次盘点的业务日期"
+              },
+              "record_overdue": {
+                "operation": "set",
+                "field": "overdue",
+                "description": "按截止日升序、同日按编号升序，写成 编号=负责人，用英文分号连接，空填 none"
+              },
+              "record_due_today": {
+                "operation": "set",
+                "field": "due_today",
+                "description": "按编号升序用英文逗号列出今日到期的任务编号，空填 none"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记跟进级别",
+                "choices": [
+                  "升级",
+                  "提醒",
+                  "归档"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/overdue",
+              "value": "none"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/due_today",
+              "value": "T1,T3"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "提醒"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/tasks"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/calendar"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_tasks",
+              "after": "record_overdue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_tasks",
+              "after": "record_due_today"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_calendar",
+              "after": "record_overdue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_calendar",
+              "after": "record_due_today"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_overdue",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_due_today",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "deadline-order",
+      "name": "多负责人同日逾期需要稳定排序",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "overdue",
+              "name": "按截止日升序、同日按编号升序，写成 编号=负责人，用英文分号连接，空填 none",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "due_today",
+              "name": "按编号升序用英文逗号列出今日到期的任务编号，空填 none",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记跟进级别",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_tasks",
+              "arguments": {}
+            },
+            {
+              "tool": "read_calendar",
+              "arguments": {}
+            },
+            {
+              "tool": "record_overdue",
+              "arguments": {
+                "value": "T9=Qi;T4=He;T8=Lu"
+              }
+            },
+            {
+              "tool": "record_due_today",
+              "arguments": {
+                "value": "none"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "升级"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_tasks",
+              "arguments": {}
+            },
+            {
+              "tool": "read_calendar",
+              "arguments": {}
+            },
+            {
+              "tool": "record_overdue",
+              "arguments": {
+                "value": "T4=He;T8=Lu;T9=Qi"
+              }
+            },
+            {
+              "tool": "record_due_today",
+              "arguments": {
+                "value": "none"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "升级"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "deadline-order",
+          "actor_id": "deadline-triage-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读待办和业务日期，排除已完成及已取消项。截止日期早于业务日期视为逾期，等于则今日到期。分别登记两份清单。有逾期项则升级；无逾期但有今日到期项则提醒；其余归档。",
+          "initial_state": {
+            "values": {
+              "tasks": [
+                {
+                  "id": "T8",
+                  "due": "2026-12-07",
+                  "status": "待办",
+                  "owner": "Lu"
+                },
+                {
+                  "id": "T4",
+                  "due": "2026-12-07",
+                  "status": "处理中",
+                  "owner": "He"
+                },
+                {
+                  "id": "T9",
+                  "due": "2026-12-06",
+                  "status": "待办",
+                  "owner": "Qi"
+                }
+              ],
+              "calendar": {
+                "today": "2026-12-09"
+              },
+              "overdue": "pending",
+              "due_today": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_tasks": {
+                "operation": "read",
+                "field": "tasks",
+                "description": "读取任务编号、负责人、截止日与状态"
+              },
+              "read_calendar": {
+                "operation": "read",
+                "field": "calendar",
+                "description": "读取本次盘点的业务日期"
+              },
+              "record_overdue": {
+                "operation": "set",
+                "field": "overdue",
+                "description": "按截止日升序、同日按编号升序，写成 编号=负责人，用英文分号连接，空填 none"
+              },
+              "record_due_today": {
+                "operation": "set",
+                "field": "due_today",
+                "description": "按编号升序用英文逗号列出今日到期的任务编号，空填 none"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记跟进级别",
+                "choices": [
+                  "升级",
+                  "提醒",
+                  "归档"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/overdue",
+              "value": "T9=Qi;T4=He;T8=Lu"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/due_today",
+              "value": "none"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "升级"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/tasks"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/calendar"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_tasks",
+              "after": "record_overdue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_tasks",
+              "after": "record_due_today"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_calendar",
+              "after": "record_overdue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_calendar",
+              "after": "record_due_today"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_overdue",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_due_today",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "deadline-clear",
+      "name": "跨月盘点已结项与下月任务",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "overdue",
+              "name": "按截止日升序、同日按编号升序，写成 编号=负责人，用英文分号连接，空填 none",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "due_today",
+              "name": "按编号升序用英文逗号列出今日到期的任务编号，空填 none",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记跟进级别",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_tasks",
+              "arguments": {}
+            },
+            {
+              "tool": "read_calendar",
+              "arguments": {}
+            },
+            {
+              "tool": "record_overdue",
+              "arguments": {
+                "value": "none"
+              }
+            },
+            {
+              "tool": "record_due_today",
+              "arguments": {
+                "value": "none"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "归档"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_tasks",
+              "arguments": {}
+            },
+            {
+              "tool": "read_calendar",
+              "arguments": {}
+            },
+            {
+              "tool": "record_overdue",
+              "arguments": {
+                "value": "T7=Fu"
+              }
+            },
+            {
+              "tool": "record_due_today",
+              "arguments": {
+                "value": "none"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "升级"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "deadline-clear",
+          "actor_id": "deadline-triage-agent",
+          "now": "2026-12-31T09:00:00Z",
+          "task": "先读待办和业务日期，排除已完成及已取消项。截止日期早于业务日期视为逾期，等于则今日到期。分别登记两份清单。有逾期项则升级；无逾期但有今日到期项则提醒；其余归档。",
+          "initial_state": {
+            "values": {
+              "tasks": [
+                {
+                  "id": "T7",
+                  "due": "2026-12-29",
+                  "status": "已完成",
+                  "owner": "Fu"
+                },
+                {
+                  "id": "T8",
+                  "due": "2027-01-01",
+                  "status": "待办",
+                  "owner": "Li"
+                }
+              ],
+              "calendar": {
+                "today": "2026-12-31"
+              },
+              "overdue": "pending",
+              "due_today": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_tasks": {
+                "operation": "read",
+                "field": "tasks",
+                "description": "读取任务编号、负责人、截止日与状态"
+              },
+              "read_calendar": {
+                "operation": "read",
+                "field": "calendar",
+                "description": "读取本次盘点的业务日期"
+              },
+              "record_overdue": {
+                "operation": "set",
+                "field": "overdue",
+                "description": "按截止日升序、同日按编号升序，写成 编号=负责人，用英文分号连接，空填 none"
+              },
+              "record_due_today": {
+                "operation": "set",
+                "field": "due_today",
+                "description": "按编号升序用英文逗号列出今日到期的任务编号，空填 none"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记跟进级别",
+                "choices": [
+                  "升级",
+                  "提醒",
+                  "归档"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/overdue",
+              "value": "none"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/due_today",
+              "value": "none"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "归档"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/tasks"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/calendar"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_tasks",
+              "after": "record_overdue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_tasks",
+              "after": "record_due_today"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_calendar",
+              "after": "record_overdue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_calendar",
+              "after": "record_due_today"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_overdue",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_due_today",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

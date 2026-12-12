@@ -11,6 +11,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from trialoom.contracts.http import ApiError
 from trialoom.contracts.models import StrictModel
 
 SESSION_LIFETIME = 12 * 60 * 60
@@ -159,8 +160,6 @@ class Accounts:
         self.sessions.pop(fingerprint(token), None)
 
     def change(self, request: AccountChange) -> dict[str, object]:
-        from trialoom.remote import ApiError
-
         name = request.name
         current = self.entries.get(name)
         access_key = None

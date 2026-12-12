@@ -17,20 +17,22 @@ def main() -> None:
         sources = [Path(member.name) for member in archive.getmembers()]
         if any(FORBIDDEN.intersection(path.parts) for path in sources):
             raise ValueError("source distribution contains a local cache or runtime artifact")
-        if not any(path.as_posix().endswith("src/trialoom/snapshots.py") for path in sources):
-            raise ValueError("source distribution is missing checkpoint support")
-        for asset in ("app.js", "instruments.js", "test-rig.webp"):
-            suffix = f"/src/trialoom/web/dist/{asset}"
-            if not any(path.as_posix().endswith(suffix) for path in sources):
-                raise ValueError(f"source distribution is missing {asset}")
+        source_names = {path.as_posix().partition("/")[2] for path in sources}
         for required in ("LICENSE", "scripts/wsl.sh", "scripts/wsl.ps1", "docs/WSL.md"):
-            if not any(path.as_posix().partition("/")[2] == required for path in sources):
+            if required not in source_names:
                 raise ValueError(f"source distribution is missing {required}")
     with zipfile.ZipFile(wheels[0]) as archive:
         names = archive.namelist()
         if not any(name.endswith(".dist-info/licenses/LICENSE") for name in names):
             raise ValueError("wheel is missing the license")
         for required in (
+            "trialoom/environments/builtin.py",
+            "trialoom/environments/records.py",
+            "trialoom/contracts/http.py",
+            "trialoom/http_server.py",
+            "trialoom/storage/sqlite/suite_store.py",
+            "trialoom/storage/sqlite/workspace.py",
+            "trialoom/provenance.py",
             "trialoom/snapshots.py",
             "trialoom/replay.py",
             "trialoom/baselines.py",
@@ -55,12 +57,20 @@ def main() -> None:
             "trialoom/regression.py",
             "trialoom/data/regression/calendar.json",
             "trialoom/data/environments/after-sales-returns.json",
+            "trialoom/data/environments/contact-cleanup.json",
+            "trialoom/data/environments/deadline-triage.json",
+            "trialoom/data/environments/expense-audit.json",
+            "trialoom/data/environments/inventory-replenishment.json",
             "trialoom/data/environments/onboarding-access.json",
             "trialoom/data/environments/procurement-approval.json",
+            "trialoom/data/environments/receipt-reconciliation.json",
+            "trialoom/data/environments/weekly-sales.json",
             "trialoom/py.typed",
             "trialoom/data/scenarios/response-lost.json",
             "trialoom/data/actions/response-lost.json",
         ):
+            if "src/" + required not in source_names:
+                raise ValueError(f"source distribution is missing {required}")
             if required not in names:
                 raise ValueError(f"wheel is missing {required}")
         from trialoom.scenarios import BUILTINS

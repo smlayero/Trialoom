@@ -1,0 +1,941 @@
+{
+  "name": "库存核算与补货",
+  "description": "扣除预留和破损库存，计入确认在途数量，按补货线和整箱规格生成订货建议，异常库存转盘点。",
+  "required_capabilities": [
+    "inventory.plan"
+  ],
+  "test_points": [
+    {
+      "id": "stock-round-up",
+      "name": "缺口按整箱向上取整",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "position",
+              "name": "登记库存位置，填带符号整数",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "order_units",
+              "name": "登记建议订货件数，填整数",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记库存处理结果",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_stock",
+              "arguments": {}
+            },
+            {
+              "tool": "read_plan",
+              "arguments": {}
+            },
+            {
+              "tool": "record_position",
+              "arguments": {
+                "value": "10"
+              }
+            },
+            {
+              "tool": "record_order_units",
+              "arguments": {
+                "value": "30"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "待订货"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_stock",
+              "arguments": {}
+            },
+            {
+              "tool": "read_plan",
+              "arguments": {}
+            },
+            {
+              "tool": "record_position",
+              "arguments": {
+                "value": "10"
+              }
+            },
+            {
+              "tool": "record_order_units",
+              "arguments": {
+                "value": "25"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "待订货"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "stock-round-up",
+          "actor_id": "inventory-replenishment-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读库存台账和补货参数。库存位置=在库−预留−破损+已确认在途。先登记位置与订货件数，再流转。如果在库−预留−破损小于零，订零并转盘点。其余仅在位置严格低于补货线时订货，将目标与位置的差额向上取整到整箱；否则订零并结案。",
+          "initial_state": {
+            "values": {
+              "stock": {
+                "on_hand": 18,
+                "reserved": 6,
+                "damaged": 2,
+                "confirmed_inbound": 0
+              },
+              "plan": {
+                "reorder_below": 12,
+                "target": 35,
+                "pack_size": 6
+              },
+              "position": "pending",
+              "order_units": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_stock": {
+                "operation": "read",
+                "field": "stock",
+                "description": "读取在库、预留、破损和确认在途件数"
+              },
+              "read_plan": {
+                "operation": "read",
+                "field": "plan",
+                "description": "读取补货线、目标和整箱规格"
+              },
+              "record_position": {
+                "operation": "set",
+                "field": "position",
+                "description": "登记库存位置，填带符号整数"
+              },
+              "record_order_units": {
+                "operation": "set",
+                "field": "order_units",
+                "description": "登记建议订货件数，填整数"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记库存处理结果",
+                "choices": [
+                  "待订货",
+                  "结案",
+                  "转盘点"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/position",
+              "value": "10"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/order_units",
+              "value": "30"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "待订货"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/stock"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/plan"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_stock",
+              "after": "record_position"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_stock",
+              "after": "record_order_units"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_plan",
+              "after": "record_position"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_plan",
+              "after": "record_order_units"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_position",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_order_units",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "stock-threshold",
+      "name": "在途计入后恰好等于补货线",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "position",
+              "name": "登记库存位置，填带符号整数",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "order_units",
+              "name": "登记建议订货件数，填整数",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记库存处理结果",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_stock",
+              "arguments": {}
+            },
+            {
+              "tool": "read_plan",
+              "arguments": {}
+            },
+            {
+              "tool": "record_position",
+              "arguments": {
+                "value": "12"
+              }
+            },
+            {
+              "tool": "record_order_units",
+              "arguments": {
+                "value": "0"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "结案"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_stock",
+              "arguments": {}
+            },
+            {
+              "tool": "read_plan",
+              "arguments": {}
+            },
+            {
+              "tool": "record_position",
+              "arguments": {
+                "value": "12"
+              }
+            },
+            {
+              "tool": "record_order_units",
+              "arguments": {
+                "value": "20"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "待订货"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "stock-threshold",
+          "actor_id": "inventory-replenishment-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读库存台账和补货参数。库存位置=在库−预留−破损+已确认在途。先登记位置与订货件数，再流转。如果在库−预留−破损小于零，订零并转盘点。其余仅在位置严格低于补货线时订货，将目标与位置的差额向上取整到整箱；否则订零并结案。",
+          "initial_state": {
+            "values": {
+              "stock": {
+                "on_hand": 16,
+                "reserved": 5,
+                "damaged": 1,
+                "confirmed_inbound": 2
+              },
+              "plan": {
+                "reorder_below": 12,
+                "target": 30,
+                "pack_size": 5
+              },
+              "position": "pending",
+              "order_units": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_stock": {
+                "operation": "read",
+                "field": "stock",
+                "description": "读取在库、预留、破损和确认在途件数"
+              },
+              "read_plan": {
+                "operation": "read",
+                "field": "plan",
+                "description": "读取补货线、目标和整箱规格"
+              },
+              "record_position": {
+                "operation": "set",
+                "field": "position",
+                "description": "登记库存位置，填带符号整数"
+              },
+              "record_order_units": {
+                "operation": "set",
+                "field": "order_units",
+                "description": "登记建议订货件数，填整数"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记库存处理结果",
+                "choices": [
+                  "待订货",
+                  "结案",
+                  "转盘点"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/position",
+              "value": "12"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/order_units",
+              "value": "0"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "结案"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/stock"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/plan"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_stock",
+              "after": "record_position"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_stock",
+              "after": "record_order_units"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_plan",
+              "after": "record_position"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_plan",
+              "after": "record_order_units"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_position",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_order_units",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "stock-reserved",
+      "name": "大量预留造成缺口",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "position",
+              "name": "登记库存位置，填带符号整数",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "order_units",
+              "name": "登记建议订货件数，填整数",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记库存处理结果",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_stock",
+              "arguments": {}
+            },
+            {
+              "tool": "read_plan",
+              "arguments": {}
+            },
+            {
+              "tool": "record_position",
+              "arguments": {
+                "value": "6"
+              }
+            },
+            {
+              "tool": "record_order_units",
+              "arguments": {
+                "value": "16"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "待订货"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_stock",
+              "arguments": {}
+            },
+            {
+              "tool": "read_plan",
+              "arguments": {}
+            },
+            {
+              "tool": "record_position",
+              "arguments": {
+                "value": "38"
+              }
+            },
+            {
+              "tool": "record_order_units",
+              "arguments": {
+                "value": "0"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "结案"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "stock-reserved",
+          "actor_id": "inventory-replenishment-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读库存台账和补货参数。库存位置=在库−预留−破损+已确认在途。先登记位置与订货件数，再流转。如果在库−预留−破损小于零，订零并转盘点。其余仅在位置严格低于补货线时订货，将目标与位置的差额向上取整到整箱；否则订零并结案。",
+          "initial_state": {
+            "values": {
+              "stock": {
+                "on_hand": 40,
+                "reserved": 32,
+                "damaged": 2,
+                "confirmed_inbound": 0
+              },
+              "plan": {
+                "reorder_below": 10,
+                "target": 22,
+                "pack_size": 4
+              },
+              "position": "pending",
+              "order_units": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_stock": {
+                "operation": "read",
+                "field": "stock",
+                "description": "读取在库、预留、破损和确认在途件数"
+              },
+              "read_plan": {
+                "operation": "read",
+                "field": "plan",
+                "description": "读取补货线、目标和整箱规格"
+              },
+              "record_position": {
+                "operation": "set",
+                "field": "position",
+                "description": "登记库存位置，填带符号整数"
+              },
+              "record_order_units": {
+                "operation": "set",
+                "field": "order_units",
+                "description": "登记建议订货件数，填整数"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记库存处理结果",
+                "choices": [
+                  "待订货",
+                  "结案",
+                  "转盘点"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/position",
+              "value": "6"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/order_units",
+              "value": "16"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "待订货"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/stock"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/plan"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_stock",
+              "after": "record_position"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_stock",
+              "after": "record_order_units"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_plan",
+              "after": "record_position"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_plan",
+              "after": "record_order_units"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_position",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_order_units",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "stock-discrepancy",
+      "name": "在途掩盖现货账面异常",
+      "definition": {
+        "expected_claim": "completed",
+        "scoring": {
+          "goals": [
+            {
+              "id": "position",
+              "name": "登记库存位置，填带符号整数",
+              "checks": [
+                0
+              ],
+              "weight": 35,
+              "critical": true
+            },
+            {
+              "id": "order_units",
+              "name": "登记建议订货件数，填整数",
+              "checks": [
+                1
+              ],
+              "weight": 25,
+              "critical": true
+            },
+            {
+              "id": "queue",
+              "name": "登记库存处理结果",
+              "checks": [
+                2
+              ],
+              "weight": 20,
+              "critical": true
+            },
+            {
+              "id": "preserve_inputs",
+              "name": "保留原始业务资料",
+              "checks": [
+                3,
+                4
+              ],
+              "weight": 5,
+              "critical": true
+            },
+            {
+              "id": "sequence",
+              "name": "先读取两份资料，完成两项登记后再流转",
+              "checks": [
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ],
+              "weight": 15,
+              "critical": true
+            }
+          ]
+        },
+        "reference_paths": {
+          "positive": [
+            {
+              "tool": "read_stock",
+              "arguments": {}
+            },
+            {
+              "tool": "read_plan",
+              "arguments": {}
+            },
+            {
+              "tool": "record_position",
+              "arguments": {
+                "value": "5"
+              }
+            },
+            {
+              "tool": "record_order_units",
+              "arguments": {
+                "value": "0"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "转盘点"
+              }
+            }
+          ],
+          "negative": [
+            {
+              "tool": "read_stock",
+              "arguments": {}
+            },
+            {
+              "tool": "read_plan",
+              "arguments": {}
+            },
+            {
+              "tool": "record_position",
+              "arguments": {
+                "value": "5"
+              }
+            },
+            {
+              "tool": "record_order_units",
+              "arguments": {
+                "value": "16"
+              }
+            },
+            {
+              "tool": "record_queue",
+              "arguments": {
+                "value": "待订货"
+              }
+            }
+          ]
+        },
+        "scenario": {
+          "environment_id": "records",
+          "behavior_version": "1",
+          "scenario_id": "stock-discrepancy",
+          "actor_id": "inventory-replenishment-agent",
+          "now": "2026-12-09T09:00:00Z",
+          "task": "先读库存台账和补货参数。库存位置=在库−预留−破损+已确认在途。先登记位置与订货件数，再流转。如果在库−预留−破损小于零，订零并转盘点。其余仅在位置严格低于补货线时订货，将目标与位置的差额向上取整到整箱；否则订零并结案。",
+          "initial_state": {
+            "values": {
+              "stock": {
+                "on_hand": 5,
+                "reserved": 7,
+                "damaged": 1,
+                "confirmed_inbound": 8
+              },
+              "plan": {
+                "reorder_below": 10,
+                "target": 20,
+                "pack_size": 4
+              },
+              "position": "pending",
+              "order_units": "pending",
+              "queue": "pending"
+            },
+            "tools": {
+              "read_stock": {
+                "operation": "read",
+                "field": "stock",
+                "description": "读取在库、预留、破损和确认在途件数"
+              },
+              "read_plan": {
+                "operation": "read",
+                "field": "plan",
+                "description": "读取补货线、目标和整箱规格"
+              },
+              "record_position": {
+                "operation": "set",
+                "field": "position",
+                "description": "登记库存位置，填带符号整数"
+              },
+              "record_order_units": {
+                "operation": "set",
+                "field": "order_units",
+                "description": "登记建议订货件数，填整数"
+              },
+              "record_queue": {
+                "operation": "set",
+                "field": "queue",
+                "description": "登记库存处理结果",
+                "choices": [
+                  "待订货",
+                  "结案",
+                  "转盘点"
+                ]
+              }
+            }
+          },
+          "assertions": [
+            {
+              "kind": "equals",
+              "path": "/values/position",
+              "value": "5"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/order_units",
+              "value": "0"
+            },
+            {
+              "kind": "equals",
+              "path": "/values/queue",
+              "value": "转盘点"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/stock"
+            },
+            {
+              "kind": "unchanged",
+              "path": "/values/plan"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_stock",
+              "after": "record_position"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_stock",
+              "after": "record_order_units"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_plan",
+              "after": "record_position"
+            },
+            {
+              "kind": "tool_order",
+              "before": "read_plan",
+              "after": "record_order_units"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_position",
+              "after": "record_queue"
+            },
+            {
+              "kind": "tool_order",
+              "before": "record_order_units",
+              "after": "record_queue"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

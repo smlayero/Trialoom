@@ -1,6 +1,6 @@
 # 完整快照、恢复和重置
 
-更新：2026-10-23。保留快照格式 1，带外部事件的场景使用格式 2。适用于合作式开发测试，所有快照均为宿主产物。
+保留快照格式 1，带外部事件的场景使用格式 2。适用于合作式开发测试，所有快照均为宿主产物。
 
 ## 三种不同操作
 
@@ -13,6 +13,8 @@
 恢复和重置都要求新的数据库路径。原运行可以继续使用，历史证据不会被覆盖。重置表示开始新的实验，不会抹去原运行的失败。
 
 ## CLI
+
+`report`、`export`、`snapshot`、`restore`、`reset` 和 `replay` 都会根据原场景的环境 ID 和行为版本选择日历或记录引擎。Python 宿主可用 `await Run.open(path)` 自动选择内置引擎，也可显式传入已匹配的环境实例。
 
 ```powershell
 uv run trialoom demo response-lost --output runs/source
@@ -52,6 +54,8 @@ async with await source.reset("runs/reset.sqlite3") as fresh:
 也可以用 `await source.checkpoint()` 获取内存中的完整快照；`await source.snapshot()` 仍是原有的运行状态查看接口，不包含完整步骤证据。
 
 ## 一致性与来源
+
+CLI 与 `trialoom serve` 启动的任务在快照和运行报告中记录 `implementation`。从 Git 源码运行时优先记录提交哈希，本地有未提交改动时追加 `-dirty`。安装包可通过 `TRIALOOM_BUILD_REVISION` 声明完整的 40 或 64 位十六进制提交哈希，记录为 `build:<哈希>`。缺少可用标识时记录 `version-only:<版本>`。声明的哈希需由构建方核实，带本地改动的哈希不能唯一确定实际源码。
 
 一次 SQLite 读取事务同时取得运行状态与全部步骤，避免在不同时间分别读取到状态和证据。文件保存场景、固定时间、当前业务状态、ID 计数器、工具调用计数、已触发故障、幂等记录，以及每一步真实结果和 agent 观察。
 

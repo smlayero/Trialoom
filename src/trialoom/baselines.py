@@ -2,15 +2,16 @@
 
 import asyncio
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path, PurePosixPath
 from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
-from trialoom.contracts import Environment
+from trialoom.contracts import Environment, Scenario
 from trialoom.contracts.json import digest
 from trialoom.contracts.models import Checkpoint, StrictModel
+from trialoom.environments.builtin import builtin_environment
 from trialoom.replay import ReplayReport, replay_checkpoint
 from trialoom.reporting.agent import code
 from trialoom.snapshots import load_checkpoint, write_checkpoint
@@ -157,11 +158,16 @@ def render_baseline_report(report: BaselineReport) -> str:
 async def run_baseline(
     manifest: Path,
     output: Path,
-    environment: Environment,
+    environment: Environment | None = None,
     *,
+    environment_factory: Callable[[Scenario], Environment] | None = None,
     case_ids: Sequence[str] | None = None,
     implementation: str = "development-unidentified",
 ) -> BaselineReport:
+    """Replay with a fixed engine, or resolve each case independently by default."""
+    if environment is not None and environment_factory is not None:
+        raise ValueError("Specify either environment or environment_factory")
+    resolve = environment_factory if environment_factory is not None else builtin_environment
     baseline = Baseline.model_validate_json(
         await asyncio.to_thread(manifest.read_text, encoding="utf-8")
     )
@@ -181,8 +187,9 @@ async def run_baseline(
         directory = f"cases/{index:04d}"
         try:
             source = await asyncio.to_thread(load_case, manifest.parent, case)
+            engine = environment if environment is not None else resolve(source.snapshot.scenario)
             replay = await replay_checkpoint(
-                source, output / directory, environment, implementation=implementation
+                source, output / directory, engine, implementation=implementation
             )
             result = CaseResult(
                 id=case.id,

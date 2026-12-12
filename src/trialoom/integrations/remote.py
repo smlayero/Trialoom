@@ -20,10 +20,10 @@ from urllib.request import (
 from pydantic import JsonValue
 
 from trialoom.contracts import Observation
+from trialoom.contracts.http import MAX_REQUEST_BYTES as MAX_REQUEST_BYTES
+from trialoom.contracts.http import encode_request as encode_request
 from trialoom.integrations.calendar import CalendarTools
 from trialoom.integrations.runner import AgentCallback, CompletionClaim
-
-MAX_REQUEST_BYTES = 64 * 1024
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -52,7 +52,7 @@ class RemoteHTTP:
             self.http = build_opener(_NoRedirect)
 
     def request(self, route: str, payload: object = None) -> dict[str, Any]:
-        body = json.dumps(payload).encode() if payload is not None else None
+        body = encode_request(payload) if payload is not None else None
         req = Request(
             f"{self.base}/{route}",
             data=body,

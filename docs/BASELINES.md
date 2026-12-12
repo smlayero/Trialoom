@@ -1,9 +1,11 @@
 # 批量重放基线与升级门禁
 
-更新：2026-10-26。基线是带名字、revision、格式版本和固定内容摘要的 checkpoint 文件集合。
+基线是带名字、revision、格式版本和固定内容摘要的 checkpoint 文件集合。
 它复制历史证据，默认逐条检查整个清单，用于判断同一行为契约内的实现升级是否改变了历史轨迹。
 
 ## 创建与运行
+
+同一份基线可以同时包含会议、采购、报销等环境。CLI 与 Python 的 `run_baseline` 默认按每条快照的环境 ID 和行为版本选择引擎。Python 宿主也可以传入固定的 `environment` 或按场景构造引擎的 `environment_factory`，两者只能选一项。
 
 ```powershell
 uv run trialoom baseline create runs/first-checkpoint.json runs/second-checkpoint.json --name calendar-history --revision v1 --output baselines/calendar-v1

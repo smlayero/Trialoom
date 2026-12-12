@@ -1,4 +1,4 @@
-"""Authenticated HTTP bridge to the existing calendar evaluator."""
+"""Workspace service for owned environments, agent sessions and evaluation reports."""
 
 import asyncio
 import json
@@ -7,19 +7,17 @@ import os
 import re
 import secrets
 from dataclasses import dataclass, field
-from http.cookies import CookieError, SimpleCookie
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
 from typing import Any
 from urllib.error import HTTPError
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 from uuid import uuid4
 
-from pydantic import Field, JsonValue, ValidationError
+from pydantic import Field, JsonValue
 
-from trialoom.accounts import SESSION_LIFETIME, AccountChange, Accounts, Login, fingerprint
+from trialoom.accounts import AccountChange, Accounts, Login, fingerprint
 from trialoom.contracts import Scenario
+from trialoom.contracts.http import MAX_REQUEST_BYTES, ApiError, parse_page
 from trialoom.contracts.models import StrictModel
 from trialoom.environment_catalog import (
     MIN_SUITE_WORKFLOWS,
@@ -32,8 +30,10 @@ from trialoom.environment_catalog import (
     parse_template,
     validation_issues,
 )
+from trialoom.http_server import Handler as Handler
+from trialoom.http_server import Server as Server
+from trialoom.http_server import serve as serve
 from trialoom.integrations.calendar import CalendarTools
-from trialoom.integrations.remote import MAX_REQUEST_BYTES
 from trialoom.integrations.runner import (
     AgentBudget,
     ClaimStatus,
@@ -44,14 +44,8 @@ from trialoom.integrations.runner import (
 )
 from trialoom.regression import builtin_regressions
 from trialoom.scenarios import builtin_scenario
-from trialoom.scoring import Assessment, Rubric, aggregate, goal_grade
-
-
-class ApiError(Exception):
-    def __init__(self, status: int, message: str, **details: object):
-        super().__init__(message)
-        self.status = status
-        self.details = details
+from trialoom.scoring import MAX_ASSESSMENT_SPACES, Assessment, Rubric, aggregate, goal_grade
+from trialoom.storage.sqlite.workspace import acquire_workspace
 
 
 def community_release(slug: str, revision: str) -> dict[str, Any]:
@@ -103,7 +97,7 @@ class ToolCall(StrictModel):
 
 
 class AssessmentRequest(StrictModel):
-    space_ids: list[str] = Field(min_length=1, max_length=1000)
+    space_ids: list[str] = Field(min_length=1, max_length=MAX_ASSESSMENT_SPACES)
 
 
 @dataclass
@@ -148,6 +142,7 @@ class Space:
     task: Task
     agent_name: str
     selection: dict[str, Any] | None = None
+    suite_child: bool = False
     attempted_calls: int = 0
     ready: asyncio.Event = field(default_factory=asyncio.Event)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -178,17 +173,16 @@ class Service:
         local: bool = False,
         administrator: str | None = None,
         suite_idle_timeout: float = 300,
+        implementation: str = "development-unidentified",
     ):
         if min(per_user, capacity) < 1:
             raise ValueError("Invalid capacity")
         if not math.isfinite(suite_idle_timeout) or suite_idle_timeout <= 0:
             raise ValueError("Suite idle timeout must be a positive finite number")
         self.suite_idle_timeout = suite_idle_timeout
-        self.root = root
-        root.mkdir(parents=True, exist_ok=True)
-        self.accounts = Accounts(root, users, local=local, administrator=administrator)
+        self.implementation = implementation
+        self.root = root.resolve()
         self.tasks = tasks
-        self.library = Library(root)
         required = {
             "response-lost": ["calendar.create"],
             "create": ["calendar.create"],
@@ -220,7 +214,35 @@ class Service:
         self.stopping = False
         from trialoom.suites import Suites
 
-        self.suites = Suites(self)
+        # Acquire before opening accounts or recovering any interrupted suites.
+        self._workspace = acquire_workspace(self.root)
+        try:
+            self.accounts = Accounts(self.root, users, local=local, administrator=administrator)
+            self.library = Library(self.root)
+            self.suites = Suites(self)
+        except BaseException:
+            self._workspace.close()
+            raise
+
+    def close(self) -> None:
+        """Release the directory after the HTTP listener and its jobs have stopped."""
+        self.stopping = True
+        self._workspace.close()
+
+    async def shutdown(self) -> None:
+        """Stop accepting work and finish writing evidence before releasing the workspace."""
+        self.stopping = True
+        for space in self.spaces.values():
+            if space.tools and not space.completion.done():
+                space.completion.set_exception(RuntimeError("Server shutting down"))
+        jobs = list(self.jobs.values())
+        for sid, job in self.jobs.items():
+            if not self.spaces[sid].ready.is_set():
+                job.cancel()
+        await asyncio.gather(*jobs, return_exceptions=True)
+        await asyncio.gather(*list(self.model_jobs.values()), return_exceptions=True)
+        await asyncio.gather(*list(self.suites.model_jobs.values()), return_exceptions=True)
+        await self.suites.interrupt_all()
 
     async def evaluate(self, sid: str, space: Space) -> None:
         folder = self.root / space.owner / sid
@@ -232,6 +254,7 @@ class Service:
                 task=space.task.public,
                 expected_claim=space.task.expected,
                 agent_name=space.agent_name,
+                implementation=self.implementation,
                 budget=self.budget,
                 scoring=space.task.scoring,
             )
@@ -260,6 +283,8 @@ class Service:
         if request.environment is not None or request.capabilities is not None:
             ref = request.environment or request.scenario or ""
             definition = snapshot or await self.definition(owner, ref)
+            if definition.scoring and definition.scoring.minimum_runs > MAX_ASSESSMENT_SPACES:
+                raise ApiError(422, f"最低测试次数超过 {MAX_ASSESSMENT_SPACES}，请先调整模板。")
             if request.capabilities is not None:
                 missing = sorted(set(definition.required_capabilities) - set(request.capabilities))
                 if missing:
@@ -282,13 +307,22 @@ class Service:
             )
         if task is None:
             raise ApiError(404, "Unknown scenario")
+        if self.stopping:  # A template lookup above may have yielded during shutdown.
+            raise ApiError(503, "Service is shutting down")
         if (
             len(self.spaces) >= self.capacity
             or sum(s.owner == owner for s in self.spaces.values()) >= self.per_user
         ):
             raise ApiError(429, "Active space limit reached")
         sid, token = uuid4().hex, secrets.token_urlsafe(32)
-        space = Space(owner, fingerprint(token), task, request.agent_name, selection)
+        space = Space(
+            owner,
+            fingerprint(token),
+            task,
+            request.agent_name,
+            selection,
+            suite_child=snapshot is not None,
+        )
         self.spaces[sid] = space
         job = asyncio.create_task(self.evaluate(sid, space))
         self.jobs[sid] = job
@@ -329,17 +363,7 @@ class Service:
         return summary
 
     async def list_spaces(self, owner: str, query: str) -> dict[str, Any]:
-        params = parse_qs(query, strict_parsing=True, keep_blank_values=True, max_num_fields=2)
-        limit = params.get("limit", ["50"])[0]
-        after = params.get("after", [""])[0]
-        if (
-            params.keys() - {"limit", "after"}
-            or any(len(v) != 1 for v in params.values())
-            or not re.fullmatch(r"[1-9][0-9]{0,2}", limit)
-            or int(limit) > 100
-            or ("after" in params and not re.fullmatch("[a-f0-9]{32}", after))
-        ):
-            raise ApiError(400, "Invalid limit or cursor")
+        size, after, standalone = parse_page(query, allow_standalone=True)
         root = self.root / owner
 
         def saved_ids() -> set[str]:
@@ -353,19 +377,28 @@ class Service:
 
         ids = await asyncio.to_thread(saved_ids)
         active = {sid: self.progress(s) for sid, s in self.spaces.items() if s.owner == owner}
+        if standalone:
+            # /next waits for a new space to be ready before committing its index row.
+            for sid, space in self.spaces.items():
+                if space.suite_child:
+                    ids.discard(sid)
+                    active.pop(sid, None)
         ordered = sorted(sid for sid in ids.union(active) if sid > after)
-        page = ordered[: int(limit)]
 
-        def entries() -> list[dict[str, Any]]:
-            return [
+        def entries() -> dict[str, Any]:
+            visible = (
+                self.suites.store.standalone_ids(owner, ordered, size + 1)
+                if standalone
+                else ordered
+            )
+            page = visible[:size]
+            rows = [
                 {"space_id": sid, **(active.get(sid) or self.saved_summary(root / sid))}
                 for sid in page
             ]
+            return {"spaces": rows, "next_cursor": page[-1] if len(visible) > size else None}
 
-        return {
-            "spaces": await asyncio.to_thread(entries),
-            "next_cursor": page[-1] if len(ordered) > len(page) else None,
-        }
+        return await asyncio.to_thread(entries)
 
     async def cancel(self, owner: str, sid: str) -> dict[str, Any]:
         space = self.spaces.get(sid)
@@ -389,6 +422,8 @@ class Service:
     async def browser_session(
         self, method: str, path: str, token: str, body: object, local: bool, expected_owner: str
     ) -> tuple[dict[str, object], str | None]:
+        if self.stopping:
+            raise ApiError(503, "Service is shutting down")
         if method == "GET" and path == "/v1/session":
             current = self.accounts.session_account(token)
             return {
@@ -425,6 +460,8 @@ class Service:
     async def dispatch(
         self, method: str, path: str, token: str, body: object, *, browser_owner: str | None = None
     ) -> tuple[int, dict[str, Any]]:
+        if self.stopping:
+            raise ApiError(503, "Service is shutting down")
         key = fingerprint(token)
         if browser_owner is None:
             account = self.accounts.keys.get(key)
@@ -462,8 +499,15 @@ class Service:
         if (method, path) == ("POST", "/v1/assessments"):
             if owner is None:
                 raise ApiError(403, "User credential required")
-            request = AssessmentRequest.model_validate(body)
-            ids = request.space_ids
+            if isinstance(body, dict) and "suite_ids" in body:
+                ids = await self.suites.assessment_spaces(owner, body)
+            else:
+                if isinstance(body, dict) and isinstance(body.get("space_ids"), list):
+                    if len(body["space_ids"]) > MAX_ASSESSMENT_SPACES:
+                        raise ApiError(
+                            400, f"每次最多汇总 {MAX_ASSESSMENT_SPACES} 个空间，请分批选择。"
+                        )
+                ids = AssessmentRequest.model_validate(body).space_ids
             if len(ids) != len(set(ids)) or any(
                 not re.fullmatch("[a-f0-9]{32}", sid) for sid in ids
             ):
@@ -746,183 +790,3 @@ class Service:
             return {**data, "pending": sorted(pending), "unscored": unscored}
 
         return await asyncio.to_thread(read)
-
-
-class Server(ThreadingHTTPServer):
-    daemon_threads = True
-
-    def __init__(self, address: tuple[str, int], service: Service):
-        self.loop = asyncio.get_running_loop()
-        self.service = service
-        super().__init__(address, Handler)
-
-
-class Handler(BaseHTTPRequestHandler):
-    server: Server
-    timeout = 10
-
-    def log_message(self, format: str, *args: Any) -> None:
-        pass
-
-    def origin_scheme(self) -> str:
-        origin = urlsplit(self.headers.get("Origin", ""))
-        if (
-            origin.scheme not in {"http", "https"}
-            or not origin.hostname
-            or origin.netloc.lower() != self.headers.get("Host", "").lower()
-            or origin.username is not None
-            or origin.path
-            or origin.query
-            or origin.fragment
-            or self.headers.get("Sec-Fetch-Site") not in {None, "same-origin"}
-        ):
-            raise ApiError(403, "Browser requests must come from this console")
-        return origin.scheme
-
-    def local_console(self, scheme: str) -> bool:
-        port = self.server.server_port
-        hosts = {f"localhost:{port}", f"127.0.0.1:{port}"}
-        if port == 80:
-            hosts.update({"localhost", "127.0.0.1"})
-        return (
-            self.server.service.accounts.local
-            and self.client_address[0] == "127.0.0.1"
-            and self.headers.get("Host", "").lower() in hosts
-            and scheme == "http"
-        )
-
-    def session_token(self, name: str) -> str:
-        try:
-            cookie = SimpleCookie(self.headers.get("Cookie", ""))
-        except CookieError:
-            return ""
-        token = cookie[name].value if name in cookie else ""
-        return token if re.fullmatch(r"[a-zA-Z0-9_-]{43}", token) else ""
-
-    def handle_api(self) -> None:
-        if self.command == "GET":
-            from trialoom.console import asset
-
-            static = asset(self.path)
-            if static is not None:
-                data, content_type = static
-                self.send_response(200)
-                self.send_header("Content-Type", content_type)
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.send_header(
-                    "Content-Security-Policy",
-                    "default-src 'self'; script-src 'self'; "
-                    "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-                    "connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
-                )
-                self.end_headers()
-                self.wfile.write(data)
-                return
-        status = 500
-        response: dict[str, Any] = {"error": "Internal server error"}
-        set_cookie = None
-        try:
-            auth = self.headers.get("Authorization", "")
-            session_route = self.path in {
-                "/v1/session",
-                "/v1/session/login",
-                "/v1/session/local",
-                "/v1/session/logout",
-            }
-            authority = self.headers.get("Host", "").lower()
-            cookie_name = "trialoom_session_" + fingerprint(authority)[:16]
-            cookie = self.session_token(cookie_name)
-            browser_owner = None if auth else self.headers.get("X-Trialoom-Account", "")
-            if not session_route and not (auth or cookie or browser_owner):
-                raise ApiError(401, "Sign in or provide a bearer token")
-            if auth and (not auth.startswith("Bearer ") or not auth[7:]):
-                raise ApiError(401, "Invalid authorization header")
-            scheme = "http"
-            body: object = None
-            if self.command == "POST":
-                if session_route or browser_owner is not None:
-                    scheme = self.origin_scheme()
-                if self.headers.get_content_type() != "application/json":
-                    raise ApiError(415, "Expected application/json")
-                length = self.headers.get("Content-Length", "")
-                if not length.isascii() or not length.isdigit() or len(length) > 8:
-                    raise ApiError(400, "Invalid content length")
-                if int(length) > MAX_REQUEST_BYTES:
-                    raise ApiError(413, "Request body exceeds 64 KiB")
-                body = json.loads(self.rfile.read(int(length)))
-            if session_route:
-                operation = self.server.service.browser_session(
-                    self.command,
-                    self.path,
-                    cookie,
-                    body,
-                    self.local_console(scheme),
-                    self.headers.get("X-Trialoom-Account", ""),
-                )
-                login = asyncio.run_coroutine_threadsafe(operation, self.server.loop)
-                response, token = login.result()
-                status = 200
-                if token is not None:
-                    max_age = SESSION_LIFETIME if token else 0
-                    set_cookie = (
-                        f"{cookie_name}={token}; Path=/v1/; HttpOnly; "
-                        f"SameSite=Strict; Max-Age={max_age}"
-                    )
-                    if scheme == "https":
-                        set_cookie += "; Secure"
-            else:
-                request = self.server.service.dispatch(
-                    self.command,
-                    self.path,
-                    auth[7:] if auth else cookie,
-                    body,
-                    browser_owner=browser_owner,
-                )
-                future = asyncio.run_coroutine_threadsafe(request, self.server.loop)
-                status, response = future.result()
-        except ApiError as exc:
-            status, response = exc.status, {"error": str(exc), **exc.details}
-        except (ValidationError, ValueError, RecursionError):
-            status, response = 400, {"error": "Invalid request body"}
-        except Exception:
-            # The HTTP response never includes paths, request data or host exceptions.
-            status, response = 500, {"error": "Internal server error"}
-        data = json.dumps(response, ensure_ascii=True).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Cache-Control", "no-store")
-        if set_cookie is not None:
-            self.send_header("Set-Cookie", set_cookie)
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-    do_GET = handle_api
-    do_POST = handle_api
-
-
-async def serve(service: Service, port: int, *, host: str = "127.0.0.1") -> None:
-    if service.accounts.local and host != "127.0.0.1":
-        raise ValueError("Local mode must listen on 127.0.0.1")
-    with Server((host, port), service) as server:
-        thread = Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        url = f"http://{host}:{server.server_port}"
-        print(json.dumps({"url": url}), flush=True)
-        try:
-            await service.suites.watch_idle()
-        finally:
-            service.stopping = True
-            await asyncio.to_thread(server.shutdown)
-            for space in service.spaces.values():
-                if space.tools and not space.completion.done():
-                    space.completion.set_exception(RuntimeError("Server shutting down"))
-            jobs = list(service.jobs.values())
-            for sid, job in service.jobs.items():
-                if not service.spaces[sid].ready.is_set():
-                    job.cancel()
-            await asyncio.gather(*jobs, return_exceptions=True)
-            await asyncio.gather(*list(service.model_jobs.values()), return_exceptions=True)
-            await asyncio.gather(*list(service.suites.model_jobs.values()), return_exceptions=True)

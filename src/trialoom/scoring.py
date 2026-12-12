@@ -13,6 +13,7 @@ from trialoom.verification import RunReport
 from trialoom.verification.verifier import CheckResult
 
 Decision = Literal["MET", "NOT_MET", "INSUFFICIENT_EVIDENCE"]
+MAX_ASSESSMENT_SPACES = 1000
 
 
 class Goal(StrictModel):
@@ -39,6 +40,12 @@ class Rubric(StrictModel):
         return self
 
     def check(self, scenario: Scenario) -> None:
+        # Validate new runs without breaking deserialization of historical reports.
+        if self.minimum_runs > MAX_ASSESSMENT_SPACES:
+            raise ValueError(
+                f"scoring/minimum_runs: 每条流程最多汇总 {MAX_ASSESSMENT_SPACES} 个样本，"
+                "请降低最低测试次数"
+            )
         if {i for goal in self.goals for i in goal.checks} != set(range(len(scenario.assertions))):
             raise ValueError("Goals must cover every scenario assertion exactly once")
 

@@ -17,7 +17,7 @@ function accountView(replies) {
     document: {
       querySelector(id) {
         if (!elements.has(id)) elements.set(id, {
-          classList: { toggle() {} },
+          classList: { toggle() {} }, remove() { this.removed = true; },
           showModal() { this.open = true; }, close() { this.open = false; },
           replaceChildren() { this.innerHTML = ''; },
         });
@@ -46,15 +46,22 @@ test('automatic history refresh keeps expanded pages and requests only suite sum
   }));
   const cursor = rows[99].space_id;
   const { context, requests, state } = accountView({
-    '/v1/spaces?limit=100': { spaces: rows.slice(0, 100), next_cursor: cursor },
-    ['/v1/spaces?limit=100&after=' + cursor]: { spaces: rows.slice(100), next_cursor: null },
-    '/v1/suites/history': { suites: [] },
+    '/v1/spaces?limit=100&standalone=1': { spaces: rows.slice(0, 100), next_cursor: cursor },
+    ['/v1/spaces?limit=100&standalone=1&after=' + cursor]: { spaces: rows.slice(100), next_cursor: null },
+    '/v1/suites/history?limit=50': { suites: [] },
   });
   let tick;
   context.setInterval = fn => { tick = fn; };
   const timer = source.indexOf('setInterval(async () => {');
   vm.runInContext(source.slice(timer, source.indexOf('state.page = titles[location.hash', timer)), context);
   Object.assign(state, { account: { id: 'owner' }, restoringAccount: false, page: 'spaces' });
+  context.document.hidden = true;
+  await tick();
+  context.document.hidden = false;
+  state.submitting = true;
+  await tick();
+  state.submitting = false;
+  assert.equal(requests.length, 0);
   await tick();
   assert.equal(state.spaces.length, 100);
   const fetch = context.fetch;
@@ -62,7 +69,7 @@ test('automatic history refresh keeps expanded pages and requests only suite sum
   const gate = new Promise(resolve => { release = resolve; });
   let delayFirstPage = true;
   context.fetch = async (path, options) => {
-    if (delayFirstPage && path === '/v1/spaces?limit=100') {
+    if (delayFirstPage && path === '/v1/spaces?limit=100&standalone=1') {
       delayFirstPage = false;
       await gate;
     }
@@ -78,6 +85,99 @@ test('automatic history refresh keeps expanded pages and requests only suite sum
   assert.deepEqual(Array.from(state.spaces, row => row.space_id), rows.map(row => row.space_id));
   assert.equal(state.nextCursor, null);
   assert.ok(requests.every(r => !r.path.endsWith('/result') && r.path !== '/v1/suites'));
+});
+
+test('more suites expands only the environment list and keeps its page count on refresh', async () => {
+  const [first, second] = ['b', 'a'].map(id => ({
+    suite_id: id.repeat(32), name: 'Support ' + id, agent_name: 'agent',
+    space_ids: [], planned: 3, completed: 0, status: 'CANCELLED',
+  }));
+  const { context, state, elements } = accountView({
+    '/v1/spaces?limit=100&standalone=1': { spaces: [], next_cursor: null },
+    '/v1/suites/history?limit=50': { suites: [first], next_cursor: first.suite_id },
+    ['/v1/suites/history?limit=50&after=' + first.suite_id]: { suites: [second], next_cursor: null },
+  });
+  state.account = { id: 'owner' };
+  await context.refreshHistory();
+  context.renderSpaces();
+  assert.match(elements.get('#main').innerHTML, /data-action="more-suites"/);
+  assert.ok(elements.get('#independent-runs').removed);
+  await context.handleAction('more-suites', { dataset: {} });
+  assert.doesNotMatch(elements.get('#main').innerHTML, /data-action="more-suites"/);
+  assert.match(elements.get('#main').innerHTML, /Support b.*Support a/s);
+  await context.refreshHistory();
+  assert.equal(state.historyPages, 1);
+  assert.equal(state.suitePages, 2);
+  assert.deepEqual(Array.from(state.suites, row => row.suite_id), [first.suite_id, second.suite_id]);
+});
+
+test('finished suite selections aggregate by owner, link to source reports and clear on logout', async () => {
+  const { context, state, elements, requests } = accountView({
+    '/v1/assessments': {
+      decision: 'MET', groups: [{
+        scenario: 'billing', agent_name: 'test <label>', runs: 11, qualified_runs: 11,
+        decision: 'MET', success_rate: 1, rubric: { minimum_runs: 11, minimum_success_rate: 1 },
+      }],
+    },
+  });
+  const ids = ['a', 'b', 'c'].map(id => id.repeat(32));
+  state.account = { id: 'owner' };
+  state.suites = ids.map((id, i) => ({
+    suite_id: id, name: 'Tickets', agent_name: 'test', status: i < 2 ? 'FINISHED' : 'RUNNING',
+    completed: 1, planned: 1, space_ids: [id],
+  }));
+  let change;
+  context.document.addEventListener = (type, callback) => { change = callback; };
+  const start = source.indexOf('document.addEventListener("change"');
+  vm.runInContext(source.slice(start, source.indexOf('document.querySelector("#account-button")', start)), context);
+  context.renderSpaces();
+  const main = elements.get('#main');
+  assert.match(main.innerHTML, /data-suite-check="c{32}"[^>]+disabled/);
+  assert.match(main.innerHTML, /data-action="aggregate-suites" disabled/);
+  for (const suiteCheck of ids.slice(0, 2)) {
+    await change({ target: { closest() {}, checked: true, dataset: { suiteCheck } } });
+  }
+  assert.match(main.innerHTML, /汇总所选 2 套测试/);
+  context.navigate = page => { state.page = page; context.renderReport(); };
+  await context.handleAction('aggregate-suites', { dataset: {} });
+  assert.deepEqual(JSON.parse(requests[0].body), { suite_ids: ids.slice(0, 2) });
+  assert.equal(requests.length, 1);
+  assert.match(main.innerHTML, /跨批次验收.*达到设定标准.*11 次已评分运行/s);
+  assert.match(main.innerHTML, /test &lt;label&gt;/);
+  assert.match(main.innerHTML, /data-action="suite-report" data-id="a{32}"/);
+  context.resetSession();
+  assert.equal(state.checkedSuites.size, 0);
+  assert.equal(state.report, null);
+});
+
+test('model progress polls just the active suite and opens its report once', async () => {
+  const id = 'c'.repeat(32);
+  const route = '/v1/suites/' + id;
+  const replies = {
+    '/v1/suites': { suite_id: id },
+    [route + '/model']: { status: 'RUNNING' },
+    [route + '/summary']: { suite_id: id, status: 'RUNNING', completed: 1 },
+  };
+  const { context, state, requests } = accountView(replies);
+  state.account = { id: 'owner' };
+  state.suites = [{ suite_id: id, status: 'RUNNING' }];
+  state.model.repeat = 4;
+  const opened = [];
+  context.showSuiteReport = sid => opened.push(sid);
+  context.refresh = context.renderSpaces = () => {};
+  context.navigate = page => { state.page = page; };
+  context.setTimeout = callback => {
+    replies[route + '/summary'] = { suite_id: id, status: 'FINISHED', completed: 12 };
+    callback();
+  };
+  const form = { querySelector: () => ({}), elements: { api_key: { value: '' } } };
+  await context.submitSuite(form, { ref: 'support' }, 'demo');
+  assert.equal(JSON.parse(requests[0].body).repeat, 4);
+  assert.deepEqual(requests.map(r => r.path), [
+    '/v1/suites', route + '/model', route + '/summary', route + '/summary',
+  ]);
+  assert.equal(state.suites[0].completed, 12);
+  assert.deepEqual(opened, [id]);
 });
 
 test('opening a community link loads the exact version without creating a run or a private copy', async () => {
@@ -127,8 +227,8 @@ test('local workspace opens without asking for an access key and respects sign-o
     '/v1/session/local': { account: local, local_login: true },
     '/v1/session/logout': { account: null, local_login: true },
     '/v1/environment-suites': { environments: [], single_points: [] },
-    '/v1/spaces?limit=100': { spaces: [] },
-    '/v1/suites/history': { suites: [] },
+    '/v1/spaces?limit=100&standalone=1': { spaces: [] },
+    '/v1/suites/history?limit=50': { suites: [] },
   });
   await context.restoreAccount();
   assert.deepEqual(requests.slice(0, 2).map(r => [r.path, r.method]), [
@@ -226,6 +326,36 @@ test('workbench uses the catalog capability summary and the highest per-flow sam
   state.model.mode = 'agent';
   context.renderWorkbench();
   assert.match(elements['#sample-plan'].textContent, /本次计划 1 轮.*仍差 10 轮/);
+  assert.match(elements['#main'].innerHTML, /name="agent_repeat".*max="10"/);
+  state.model.agent_repeat = '7';
+  state.model.model = 'previous-model';
+  context.renderSamplePlan();
+  assert.match(elements['#sample-plan'].textContent, /本次计划 7 轮.*仍差 4 轮/);
+  elements['#run-error'] = { isConnected: true };
+  const posted = [];
+  context.fetch = async (path, options) => {
+    posted.push({ path, ...JSON.parse(options.body) });
+    return { ok: true, json: async () => ({ suite_id: 'a'.repeat(32), test_points: 21 }) };
+  };
+  context.renderAgentConnection = context.checkAgentConnection = context.refresh = () => {};
+  await context.submitRun({ preventDefault() {}, target: { isConnected: true, querySelector: () => ({}) } });
+  assert.deepEqual(posted, [{
+    path: '/v1/suites', environment: 'private:example', agent_name: 'external-agent',
+    repeat: 7, capabilities: null,
+  }]);
+  assert.equal(state.model.repeat, '8');
+});
+
+test('unreachable legacy gates block model preflight and describe how to fix the template', async () => {
+  const template = JSON.parse(read('examples/environments/support-workflows.json'));
+  template.test_points[0].definition.scoring.minimum_runs = 1001;
+  const { context, elements, requests } = await openWorkbench(template);
+  assert.match(elements['#sample-plan'].textContent, /调整|编辑模板/);
+  elements['#run-error'] = { isConnected: true };
+  context.toast = () => {};
+  await context.submitRun({ preventDefault() {}, target: { isConnected: true, querySelector: () => ({}) } });
+  assert.match(elements['#run-error'].textContent, /最低测试次数.*1000/);
+  assert.deepEqual(requests, ['GET']);
 });
 
 test('market searches and loads a whole environment and keeps private points below the catalog', async () => {
@@ -235,7 +365,7 @@ test('market searches and loads a whole environment and keeps private points bel
     '#details-dialog': { showModal() {} },
   };
   const replies = {
-    '/v1/spaces?limit=100': { spaces: [] }, '/v1/suites/history': { suites: [] },
+    '/v1/spaces?limit=100&standalone=1': { spaces: [] }, '/v1/suites/history?limit=50': { suites: [] },
     '/v1/environment-suites/support': { definition: template },
   };
   const context = vm.createContext({
@@ -323,4 +453,25 @@ test('tool order report explains a late prerequisite using the actual step numbe
   assert.match(html, /首次后置调用发生在前置工具成功之前/);
   assert.match(html, /前置成功：第 2 步/);
   assert.match(html, /首次后置调用：第 1 步/);
+});
+
+test('template export uses compact UTF-8 and enforces the import byte limit', async () => {
+  const { context } = accountView({});
+  const draft = JSON.parse(read('examples/environments/support-workflows.json'));
+  const scenario = draft.test_points[0].definition.scenario;
+  scenario.task += '报销🧾'.repeat(3000);
+  scenario.task += 'a'.repeat(65536 - Buffer.byteLength(JSON.stringify(draft)));
+  const downloads = [];
+  context.readEditor = () => draft;
+  context.Blob = Blob;
+  context.URL = { createObjectURL: blob => downloads.push(blob) };
+  context.document.createElement = () => ({ click() {} });
+  context.setTimeout = () => {};
+  const save = () => context.handleAction('export-draft', { dataset: {} });
+  await save();
+  assert.equal(downloads[0].size, 65536);
+  assert.equal(await downloads[0].text(), JSON.stringify(draft));
+  scenario.task += 'a';
+  await assert.rejects(save, /64 KiB/);
+  assert.equal(downloads.length, 1);
 });

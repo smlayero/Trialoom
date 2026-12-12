@@ -57,13 +57,19 @@ Python 本地接入可向 evaluate_calendar_agent 传 scoring=Rubric(...)，得�
 
 ## 多次运行的达标结论
 
-用户使用自己的令牌，明确选择要汇总的空间。
+每条流程的 `minimum_runs` 可设为 1–1,000。工作台和 `suite-connect` 每套最多运行 10 轮。比如一条流程要求 12 次，可按相同版本、相同运行标识分别运行 10 轮和 2 轮。在工作台「运行记录」中勾选这两套已完成的环境测试，点击「汇总所选」即可查看各流程是否满足门槛。旧版高于 1,000 次的规则仍可读取，重新运行前需要调整并保存为新版本。
+
+`model-test` 每批最多汇总 1,000 个空间。总数等于每轮所选环境的测试点数之和乘以 `--repeat`，独立用例每轮算 1 个空间。会议环境每轮有 12 个点，单批最多 83 轮。若批次过大，CLI 在创建空间和请求模型前提示可用轮数。多批次的样本需要显式选取，单次 `assess` 最多接收 1,000 个空间。
+
+CLI 支持按整套、指定流程或独立空间汇总。使用完整 ID 替换示例中的占位符，本机模式可自动建立会话，团队模式需设置 `TRIALOOM_USER_TOKEN`。
 
 ```powershell
+uv run trialoom assess --suite SUITE_1 --suite SUITE_2
+uv run trialoom assess --suite SUITE_1 --suite SUITE_2 --workflow billing-flow
 uv run trialoom assess --space SPACE_1 --space SPACE_2 --space SPACE_3 --format markdown
 ```
 
-默认输出 JSON。HTTP 接口为 POST /v1/assessments，正文例如 `{"space_ids":["SPACE_1","SPACE_2"]}`。空间 ID 需要替换为实际值，必须唯一，并且全部属于当前用户。服务从自己的已完成证据读取评分，空间令牌无权调用此接口。
+默认输出 JSON。`POST /v1/assessments` 接受 `{"suite_ids":["SUITE_1","SUITE_2"]}` 或 `{"space_ids":["SPACE_1","SPACE_2"]}`，同一请求只能选一种。套件必须全部执行完毕，可加 `"workflow":"billing-flow"` 指定各套中的同一测试点 ID。缺少指定流程、重复选择或超出空间总数上限时，整次请求会报错。只有所属用户可以汇总，空间和套件的智能体令牌均无权调用此接口。
 
 规则、场景内容或预期完成状态不同的运行分别成组，同一规则下的不同 agent_name 也分别成组。不同模板的高分不会补偿另一组的低分。用户应为不同模型、提示词或 agent 版本提供不同的 agent_name，model-test 可用 --agent-name 设置。此标识由调用方提供。
 
