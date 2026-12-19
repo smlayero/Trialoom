@@ -16,6 +16,7 @@ def main() -> None:
         **os.environ,
         "TRIALOOM_USER_TOKEN": token,
         "TRIALOOM_ADMIN_USER": "local",
+        "TRIALOOM_COMMUNITY_URL": "https://community.example",
         "TRIALOOM_PORT": "0",
     }
     project = f"trialoom-smoke-{uuid4().hex}"
@@ -51,7 +52,20 @@ def main() -> None:
         compose("up", "--build", "-d", "--wait", "--wait-timeout", "90")
         url = "http://" + compose("port", "trialoom", "8765", capture=True)
         with http.open(url, timeout=10) as response:
-            assert b"Trialoom" in response.read()
+            page = response.read()
+            assert b"Trialoom" in page
+            assert b'href="https://community.example/community"' in page
+        command = compose(
+            "exec",
+            "-T",
+            "trialoom",
+            "trialoom",
+            "templates",
+            "import-community",
+            "--help",
+            capture=True,
+        )
+        assert "--revision" in command
         assert account("whoami")["account"]["administrator"]
         member = account("create", "docker-smoke")["account"]
         assert member in account("list")["accounts"]

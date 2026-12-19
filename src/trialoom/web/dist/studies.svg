@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <defs>
+    <linearGradient id="sheet" x2=".3" y2="1"><stop stop-color="#fffef6"/><stop offset="1" stop-color="#f7efd8"/></linearGradient>
+    <linearGradient id="jade" x2=".6" y2="1"><stop stop-color="#599283"/><stop offset="1" stop-color="#226052"/></linearGradient>
+    <linearGradient id="ochre" x2=".3" y2="1"><stop stop-color="#ffc487"/><stop offset="1" stop-color="#d67941"/></linearGradient>
+    <g id="leaf">
+      <path d="M14 0Q-1-6 0-34Q18-25 14 0" fill="#658e78"/>
+      <path d="M14 0 5-23" stroke="#c6daba" stroke-width="1"/>
+    </g>
+    <g id="branch">
+      <path d="M0 0 Q19-28 16-64" stroke="#678b73" stroke-width="1.4" fill="none"/>
+      <use xlink:href="#leaf" transform="translate(0 -22) rotate(-7) scale(.8)"/>
+      <use xlink:href="#leaf" transform="translate(10 -8) rotate(-38) scale(.85)"/>
+      <use xlink:href="#leaf" transform="translate(11 -21) rotate(69) scale(.85)"/>
+      <use xlink:href="#leaf" transform="translate(15 -43) rotate(52) scale(.9)"/>
+      <use xlink:href="#leaf" transform="translate(9 -52) rotate(12) scale(.6)"/>
+    </g>
+    <g id="slip">
+      <rect width="70" height="90" x="0" y="1" rx="3" fill="#493d3020"/>
+      <path fill="url(#sheet)" stroke="#baa882" stroke-width=".75" d="M0 0H54L70 16V90H0Z"/>
+      <path d="M54 0V16H70" fill="#e3d6bb"/>
+      <path d="M10 22h20m-20 9h48m-48 9h45m-45 9h48m-48 9h35" stroke="#a1a99b" stroke-width="2.2"/>
+    </g>
+    <g id="coin">
+      <path fill="#c48734" d="M0 0v6a15 5 0 0 0 30 0V0Z"/>
+      <ellipse cx="15" rx="15" ry="5.5" fill="#f6c575" stroke="#bd843e" stroke-width=".6"/>
+      <ellipse cx="15" rx="11" ry="3.5" fill="none" stroke="#d79a48"/>
+      <path d="M5 5v4m3-3v4m3-4v4m3-4v4m3-4v4m3-4v4m3-5v4" stroke="#f7d295" stroke-width="1.3"/>
+    </g>
+    <g id="coins"><use xlink:href="#coin" y="-1"/><use xlink:href="#coin" y="-8"/><use xlink:href="#coin" y="-15"/><use xlink:href="#coin" x="1" y="-22"/></g>
+    <g id="check">
+      <circle r="17" fill="#307666" stroke="#ecf5e7" stroke-width="2.5"/>
+      <path d="m-7 0 5 5 9-11" fill="none" stroke="white" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="pencil">
+      <rect x="0" y="0" width="70" height="8" fill="#d57f43"/>
+      <path d="M0 0H64V4H0" fill="#f4bf72"/><path d="M0 0-13 4 0 8" fill="#e6c59a"/><path d="M-9 3-14 4-9 5M62 0h3v8h-3" fill="#334e4a"/>
+      <path d="M65 0h6q4 4 0 8h-6" fill="#c25d42"/>
+    </g>
+    <g id="cube">
+      <path d="M0 0 39-14 80-1 41 14Z" fill="#f7cf95"/><path d="M0 0 41 14V60L0 46Z" fill="#e9ac6e"/>
+      <path d="M41 14 80-1V45L41 60Z" fill="#b97645"/>
+      <path d="M15 5 55-9 66-5 26 9v16l-11-4Z" fill="#ffebc2"/>
+      <path d="M50 26 70 18V31L50 39Z" fill="#fff7dd"/>
+      <path d="M54 28v6m3-7v6m2-7v6m3-7v6m4-8v6" stroke="#695a44" stroke-width="1.2"/>
+    </g>
+    <g id="clock">
+      <circle r="23" fill="#bd7952"/><circle cy="-2" r="21" fill="#fffcf0" stroke="#da8654" stroke-width="3"/>
+      <path d="M0-17V-14M-15-2h3M0 13v-3m15-12h-3" stroke="#857769" stroke-width="1.7"/>
+      <path d="M0-13V-2L9 2" stroke="#364e45" fill="none" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cy="-2" r="2" fill="#d67749"/>
+    </g>
+    <g id="base">
+      <ellipse cx="103" cy="105" rx="78" ry="7.5" fill="#284438" opacity=".085"/>
+      <ellipse cx="103" cy="104" rx="57" ry="4" fill="#284438" opacity=".1"/>
+    </g>
+  </defs>
+  <symbol id="calendar" viewBox="0 0 210 124">
+    <use xlink:href="#base"/><use xlink:href="#branch" transform="translate(49 102) scale(-.88 .91)"/>
+    <path d="m46 99 26-76 77 2 18 71-87 6Z" fill="#205948"/>
+    <g transform="translate(60 23) skewX(-8) rotate(-3)">
+      <rect width="89" height="84" rx="4" fill="#b6aa87"/><rect width="89" height="81" rx="4" fill="url(#sheet)"/>
+      <path d="M0 19V3Q0 0 4 0H85Q89 0 89 4V19" fill="url(#jade)"/>
+      <path stroke="#224637" d="M15-4V10m15-14v14M45-4V10M60-4V10M75-4V10" stroke-width="4" stroke-linecap="round"/>
+      <path stroke="#aec2ad" d="M14-4V8m15-12V8M44-4V8M59-4V8M74-4V8" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M12 32h68M12 44h68M12 56h68M12 68h68" stroke="#8faca0" stroke-width="6" stroke-dasharray="7 8"/>
+      <circle cx="45" cy="44" r="7.7" fill="#df7851"/>
+    </g>
+    <use xlink:href="#clock" transform="translate(151 84)"/>
+  </symbol>
+  <symbol id="ledger" viewBox="0 0 210 124">
+    <use xlink:href="#base"/><use xlink:href="#branch" transform="translate(141 99) rotate(15)"/>
+    <use xlink:href="#slip" transform="translate(77 12) rotate(6)"/>
+    <g transform="translate(44 40) rotate(-9)">
+      <rect width="52" height="73" rx="6" fill="#234d48"/><rect width="52" height="70" rx="6" fill="url(#jade)"/>
+      <rect x="6" y="7" width="40" height="15" rx="2" fill="#c4d7b4"/><path d="M21 17h21" stroke="#465c42" stroke-dasharray="3 2" stroke-width="5"/>
+      <path d="M8 32h38M8 44h38M8 56h38" stroke="#fbf2df" stroke-dasharray="8 6" stroke-width="7"/>
+      <path d="M40 40v20" stroke="#eea665" stroke-width="8"/>
+    </g>
+    <use xlink:href="#coins" transform="translate(119 93)"/><use xlink:href="#coin" transform="translate(142 99)"/>
+  </symbol>
+  <symbol id="tickets" viewBox="0 0 210 124">
+    <use xlink:href="#base"/><use xlink:href="#branch" transform="translate(130 102) rotate(21)"/>
+    <path d="M49 79V54Q49 16 94 16T139 55V79" stroke="#2b5451" stroke-width="8" fill="none"/>
+    <path d="M50 52Q58 15 95 16T139 53" stroke="#638f8c" stroke-width="13" fill="none" stroke-linecap="round"/>
+    <rect x="40" y="57" width="23" height="39" rx="10" fill="#e8975c"/><rect x="53" y="52" width="15" height="47" rx="7" fill="#335d5d"/>
+    <rect x="122" y="57" width="23" height="39" rx="10" fill="#e8975c"/><rect x="118" y="52" width="15" height="47" rx="7" fill="#335d5d"/>
+    <path d="M47 88Q49 106 91 102" stroke="#365650" fill="none" stroke-width="4"/><rect x="82" y="96" width="21" height="10" rx="5" fill="#233e3a"/>
+    <path d="M102 55q0-10 10-10h43q10 0 10 10v20q0 10-10 10h-23l-15 10 3-10h-8q-10 0-10-10Z" fill="url(#sheet)" stroke="#b4b4a3"/>
+    <path d="M118 65h32" stroke="#476d68" stroke-dasharray="1 14" stroke-linecap="round" stroke-width="6"/>
+  </symbol>
+  <symbol id="parcel" viewBox="0 0 210 124">
+    <use xlink:href="#base"/><use xlink:href="#branch" transform="translate(61 95) scale(-.84 .84)"/>
+    <use xlink:href="#cube" transform="translate(56 32) scale(1.2)"/>
+    <path d="M154 70Q179 41 136 29" fill="none" stroke="#437465" stroke-width="5" stroke-linecap="round"/><path fill="#437465" d="M143 18 124 27 140 39Z"/>
+    <use xlink:href="#check" transform="translate(136 88)"/>
+  </symbol>
+  <symbol id="draft" viewBox="0 0 210 124">
+    <use xlink:href="#base"/><use xlink:href="#branch" transform="translate(126 97) rotate(18)"/>
+    <use xlink:href="#slip" transform="translate(82 16) rotate(6)"/><path d="M46 50h35l8 8h55l-7 43H51Z" fill="#bb794b"/>
+    <path d="M56 64h101l-11 40H44Z" fill="url(#ochre)"/><path d="M63 73H91" stroke="#fff0c8" stroke-width="6"/>
+    <use xlink:href="#pencil" transform="translate(113 102) rotate(-41) scale(.91)"/>
+  </symbol>
+  <symbol id="access" viewBox="0 0 210 124">
+    <use xlink:href="#base"/><use xlink:href="#branch" transform="translate(58 98) scale(-.9 1)"/>
+    <g transform="rotate(-8 100 56)">
+      <path d="M77 38 103 3 114 5 94 40Z" fill="#da955e"/>
+      <rect x="53" y="28" width="102" height="69" rx="8" fill="url(#sheet)" stroke="#8d998c"/>
+      <rect x="95" y="33" width="20" height="5" rx="2" fill="#8c9c88"/>
+      <path d="M85 8 98 5 111 36H99Z" fill="#f6be73"/>
+      <rect x="66" y="47" width="30" height="35" rx="3" fill="#bdcfbf"/>
+      <circle cx="81" cy="58" r="7" fill="#487666"/><path d="M69 78q12-26 24 0" fill="#487666"/>
+      <path d="M106 53h36m-36 11h27m-27 11h18" stroke="#8da594" stroke-width="4"/>
+    </g>
+    <use xlink:href="#check" transform="translate(146 87)"/>
+  </symbol>
+  <symbol id="sales" viewBox="0 0 210 124">
+    <use xlink:href="#base"/><use xlink:href="#slip" transform="translate(56 11) rotate(7) translate(18)"/>
+    <path d="M43 82h24v22H43Z" fill="#9fbfac"/><path d="M77 67h24v37H77Z" fill="#649a87"/><path d="M111 49h24v55H111Z" fill="url(#jade)"/>
+    <path d="M42 69 79 46 98 49 144 19" stroke="#cc7644" stroke-width="4" fill="none"/><path d="m135 15 18-1-8 16" fill="#cc7644"/>
+    <use xlink:href="#coins" transform="translate(135 99)"/>
+  </symbol>
+  <symbol id="inventory" viewBox="0 0 210 124">
+    <use xlink:href="#base"/><use xlink:href="#cube" transform="translate(35 55) scale(.79)"/><use xlink:href="#cube" transform="translate(105 55) scale(.79)"/><use xlink:href="#cube" transform="translate(71 19) scale(.79)"/>
+    <use xlink:href="#check" transform="translate(105 83)"/>
+  </symbol>
+  <symbol id="list" viewBox="0 0 210 124">
+    <use xlink:href="#base"/><use xlink:href="#branch" transform="translate(51 97) scale(-.68 .85)"/>
+    <g transform="translate(57 13) rotate(-4 44 49)">
+      <rect width="86" height="94" rx="6" fill="url(#jade)"/>
+      <rect x="6" y="7" width="74" height="80" rx="2" fill="url(#sheet)"/>
+      <rect x="26" y="-4" width="34" height="17" rx="5" fill="url(#ochre)"/>
+      <path d="M35 32h33M35 51h26M35 70h22" stroke="#a7bcac" stroke-width="3"/>
+      <path d="m14 30 5 5 9-10m-14 25 5 5 9-10m-14 25 5 5 9-10" stroke="#508370" stroke-width="3" fill="none"/>
+    </g>
+    <use xlink:href="#pencil" transform="translate(132 94) rotate(-69)"/>
+  </symbol>
+  <symbol id="tasks" viewBox="0 0 210 124"><use xlink:href="#list" width="210" height="124"/><use xlink:href="#clock" transform="translate(142 84)"/></symbol>
+  <symbol id="receipt" viewBox="0 0 210 124"><use xlink:href="#ledger" width="210" height="124"/><use xlink:href="#check" transform="translate(138 48) scale(.86)"/></symbol>
+</svg>

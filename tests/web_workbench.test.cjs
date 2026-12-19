@@ -13,7 +13,7 @@ function accountView(replies) {
   const requests = [];
   const context = vm.createContext({
     location: new URL('http://127.0.0.1/'),
-    URLSearchParams,
+    URL, URLSearchParams,
     document: {
       querySelector(id) {
         if (!elements.has(id)) elements.set(id, {
@@ -196,6 +196,50 @@ test('opening a community link loads the exact version without creating a run or
   assert.equal(state.selected.info.name, definition.name);
   assert.equal(state.selected.info.test_points.length, 2);
   assert.deepEqual(requests.map(r => [r.method, r.path]), [['GET', '/v1/community/support/v/1']]);
+});
+
+test('pasting a version link uses only the configured community and a pinned revision', () => {
+  const { context, requests } = accountView({});
+  const origin = 'https://company.example';
+  const release = context.parseCommunityLink(origin + '/community/u-55-stock/v/22?lang=ja#feedback', origin);
+  assert.equal(release.slug, 'u-55-stock');
+  assert.equal(release.rev, '22');
+  for (const input of [
+    'https://trialoom.cv/community/u-55-stock/v/22', 'https://user@company.example/community/s/v/1',
+    origin + '/community/x/v/0', origin + '/community/x/v/01', origin + '/community/x/v/latest',
+    origin + '/community/x/v/1/download', origin + '/community/%2F/v/1', 'hello',
+  ]) assert.throws(() => context.parseCommunityLink(input, origin), /完整环境版本链接/);
+  assert.equal(requests.length, 0);
+});
+
+test('a failed or superseded import never leaves the previous version selected', async () => {
+  const definition = JSON.parse(read('src/trialoom/web/dist/seed.json'));
+  const { context, state, requests } = accountView({ '/v1/community/sample/v/1': definition });
+  state.account = { id: 'owner' };
+  state.selected = { ref: 'private:old' };
+  context.location.search = '?community=sample&revision=1';
+  const first = context.openLinkedRelease();
+  context.location.search = '?community=sample&revision=1&revision=2';
+  assert.equal(await context.openLinkedRelease(), true);
+  assert.equal(await first, false);
+  assert.equal(state.selected, null);
+  assert.match(state.communityError, /无效/);
+  assert.equal(state.communityRequest, null);
+  assert.equal(requests.length, 1);
+});
+
+test('saving a preview and starting a run reuse the same private copy', async () => {
+  const path = '/v1/community/support/v/4/import';
+  const { context, state, requests } = accountView({ [path]: { environment: 'private:stored' } });
+  state.account = { id: 'owner' };
+  const preview = { communitySlug: 'support', communityVersion: '4', definition: { name: 'My private copy' } };
+  const refs = await Promise.all([context.saveRelease(preview), context.saveRelease(preview)]);
+  assert.deepEqual(refs, ['private:stored', 'private:stored']);
+  assert.equal(await context.saveRelease(preview), 'private:stored');
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].method, 'POST');
+  assert.equal(requests[0].path, path);
+  assert.deepEqual(JSON.parse(requests[0].body), preview.definition);
 });
 
 test('the editor shows scores and failed goals from actual reference runs', async () => {
@@ -392,6 +436,16 @@ test('market searches and loads a whole environment and keeps private points bel
   assert.match(elements['#environment-cards'].innerHTML, /data-ref="support">加载整套/);
   assert.equal(elements['#single-points'].hidden, true);
 
+  state.search = '客户服务';
+  state.layout = 'list';
+  context.renderMarket();
+  assert.match(elements['#main'].innerHTML, /class="cards as-list"/);
+  assert.match(elements['#main'].innerHTML, /data-layout="list" aria-pressed="true"/);
+  assert.match(elements['#environment-cards'].innerHTML, /studies.svg#tickets/);
+  state.search = 'not-in-any-title';
+  context.renderCards();
+  assert.match(elements['#environment-cards'].innerHTML, /data-action="clear-filters"/);
+
   await context.detail('support');
   assert.equal((elements['#details-content'].innerHTML.match(/<details>/g) || []).length, 3);
   vm.runInContext('navigate = () => {}', context);
@@ -404,6 +458,38 @@ test('market searches and loads a whole environment and keeps private points bel
   assert.doesNotMatch(elements['#environment-cards'].innerHTML, /<article /);
   assert.equal(elements['#single-points'].hidden, false);
   assert.match(elements['#single-points'].innerHTML, /我的单点用例/);
+});
+
+test('first-run comparison is a rehearsal, not a saved model run', async () => {
+  const template = JSON.parse(read('src/trialoom/web/dist/seed.json'));
+  const { context, state, elements, requests } = accountView({
+    '/console/seed.json': template,
+    '/v1/environments/rehearse': {
+      rehearsal: [{
+        workflow: template.test_points[0].id,
+        positive: { score: 100, qualified: true, unmet: [], blockers: [], actions: [], claim: 'completed' },
+        negative: {
+          score: 60, qualified: false, unmet: ['正确分流工单'], blockers: ['critical_goal'],
+          actions: [{ tool: 'assign_queue', arguments: { value: '<technical>' } }], claim: 'completed',
+        },
+      }],
+    },
+  });
+  state.account = { id: 'test-owner' };
+  context.renderReport();
+  assert.match(elements.get('#main').innerHTML, /data-action="try-example"/);
+  const output = { isConnected: true, focus() {}, scrollIntoView() {} };
+  elements.set('.preview-result', output);
+  await context.tryExample();
+  assert.deepEqual(requests.map(request => request.path), ['/console/seed.json', '/v1/environments/rehearse']);
+  assert.match(output.innerHTML, /60 分/);
+  assert.match(output.innerHTML, /正确分流工单/);
+  assert.match(output.innerHTML, /&lt;technical&gt;/);
+  assert.equal(state.report, null);
+  assert.equal(state.spaces.length, 0);
+  state.spaces = [{ space_id: 'existing' }];
+  context.renderReport();
+  assert.doesNotMatch(elements.get('#main').innerHTML, /data-action="try-example"/);
 });
 
 test('guided editor adds, edits and removes a scored tool order condition', () => {
@@ -424,6 +510,7 @@ test('guided editor adds, edits and removes a scored tool order condition', () =
   vm.runInContext(source.slice(0, source.indexOf('document.addEventListener("click"')), context);
   vm.runInContext('state.draft = draft; renderEditor()', context);
   assert.match(elements['#main'].innerHTML, /添加工具调用顺序/);
+  assert.match(elements['#main'].innerHTML, /data-action="export-draft">导出 JSON/);
   context.addToolOrder();
   assert.match(elements['#main'].innerHTML, /data-order-index="4".*data-order-field="before"/);
   selections.push({ dataset: { orderIndex: '4', orderField: 'after' }, value: 'close_ticket' });

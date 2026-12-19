@@ -8,6 +8,7 @@
   <a href="#goal">Goal</a> ·
   <a href="#how-a-business-test-works">How it works</a> ·
   <a href="#quick-start">Quick start</a> ·
+  <a href="https://trialoom.cv/community">Environment community</a> ·
   <a href="#documentation">Documentation</a>
 </p>
 
@@ -60,6 +61,23 @@ Sign in as `local` with the access key you set above. Choose the support example
 Docker stores environments and reports in a named volume. [Docker setup, updates, and shutdown](docs/DOCKER.md)
 
 For direct local use, run `uv run --extra agent trialoom serve --local` to enter the console with a local account automatically. [Account setup and team administration](docs/CONSOLE.md)
+
+### Run a community environment
+
+Browse [complete business environments](https://trialoom.cv/community) without an account. Open a version to inspect its test points, required capabilities and acceptance criteria. Choose **Open locally** after starting a workbench, or paste the version link in the environment library. A preview does not call your model. You can rehearse the reference examples or save a private copy.
+
+To import the entire [meeting environment v1](https://trialoom.cv/community/meetings/v/1) into a running local workbench, use a second terminal in the repository.
+
+```bash
+uv run trialoom templates import-community meetings --revision 1
+uv run trialoom templates list --visibility private
+```
+
+For Docker, run `docker compose exec trialoom trialoom templates import-community meetings --revision 1`. Importing pins the published version and records its source in your private workspace. The exported JSON contains the environment definition only.
+
+**Sharing your work.** Use synthetic data, rehearse at least two test points, then choose **分享到社区** in the editor. Inspect the file, download it and [submit it on the website](https://trialoom.cv/submit). Sign in with GitHub or Google to publish, save versions, or join a discussion. The website and the local workbench have separate accounts. Use **My releases** for updates. Existing links continue to identify their original version.
+
+The local console currently uses Chinese. The website supports English, Simplified Chinese, Japanese and French. [Workbench and community guide](docs/COMMUNITY.md)
 
 ### Try the offline CLI
 

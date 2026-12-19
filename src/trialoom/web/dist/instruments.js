@@ -1,6 +1,6 @@
 // Axonometric plates share a projection, like drawings on the same drafting table.
 const paints = {
-  blue: ["#6084cb", "#344e8e", "#4664a3"],
+  blue: ["#5e9583", "#23634e", "#39725e"],
   clay: ["#ef9871", "#b66247", "#d97a56"],
   mint: ["#9fbca8", "#6a897e", "#82a091"],
   paper: ["#fffaf0", "#d5cdbb", "#e5ddcf"],
@@ -21,7 +21,7 @@ function draw(canvas) {
   ctx.lineWidth = .75;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  const ink = "#404959";
+  const ink = "#364940";
   const point = ([x, y, z]) => [(x - y) * .87, (x + y) * .43 - z];
   function path(points, fill, stroke = ink) {
     ctx.beginPath();
@@ -52,7 +52,7 @@ function draw(canvas) {
     ctx.restore();
     ctx.beginPath();
     ctx.ellipse(3, 4, 38, 11, 0, 0, 2 * Math.PI);
-    ctx.fillStyle = "#3a466411";
+    ctx.fillStyle = "#36504811";
     ctx.fill();
   }
   guides();

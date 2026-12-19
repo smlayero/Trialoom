@@ -6,7 +6,7 @@ services:
     environment:
       TRIALOOM_USER_TOKEN: "${TRIALOOM_USER_TOKEN:?Set TRIALOOM_USER_TOKEN before starting Trialoom}"
       TRIALOOM_ADMIN_USER: "${TRIALOOM_ADMIN_USER:-}"
-      TRIALOOM_COMMUNITY_URL: "${TRIALOOM_COMMUNITY_URL:-}"
+      TRIALOOM_COMMUNITY_URL: "${TRIALOOM_COMMUNITY_URL-https://trialoom.cv}"
       TRIALOOM_BUILD_REVISION: "${TRIALOOM_BUILD_REVISION:-}"
     volumes:
       - trialoom-data:/data

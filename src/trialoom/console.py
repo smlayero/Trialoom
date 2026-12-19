@@ -1,6 +1,7 @@
 """Static console and ephemeral model clients for the locally managed test service."""
 
 import asyncio
+import html
 import json
 import secrets
 from importlib import import_module
@@ -10,6 +11,7 @@ from urllib.error import HTTPError
 
 from pydantic import Field, JsonValue
 
+from trialoom.community import OFFICIAL_COMMUNITY, community_origin
 from trialoom.contracts import Observation
 from trialoom.contracts.http import ApiError
 from trialoom.contracts.models import StrictModel
@@ -24,6 +26,9 @@ ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/console": ("index.html", "text/html; charset=utf-8"),
     "/console/": ("index.html", "text/html; charset=utf-8"),
+    "/console/fold.svg": ("fold.svg", "image/svg+xml"),
+    "/console/landscape.svg": ("landscape.svg", "image/svg+xml"),
+    "/console/studies.svg": ("studies.svg", "image/svg+xml"),
     "/console/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/console/instruments.js": ("instruments.js", "text/javascript; charset=utf-8"),
     "/console/test-rig.webp": ("test-rig.webp", "image/webp"),
@@ -38,7 +43,19 @@ def asset(path: str) -> tuple[bytes, str] | None:
     if item is None:
         return None
     name, content_type = item
-    return files("trialoom").joinpath("web", "dist", name).read_bytes(), content_type
+    data = files("trialoom").joinpath("web", "dist", name).read_bytes()
+    if name == "index.html":
+        # Keep navigation in the same community that supplies pinned releases.
+        try:
+            origin = community_origin()
+        except ValueError:
+            origin = ""  # Invalid settings must not prevent the console from loading.
+        if origin:
+            data = data.replace(
+                f"{OFFICIAL_COMMUNITY}/community".encode(),
+                html.escape(origin).encode() + b"/community",
+            )
+    return data, content_type
 
 
 class ModelRequest(StrictModel):

@@ -121,6 +121,14 @@ asyncio.run(run_remote_suite(
 
 编辑器的「试跑正反例」会实际执行工具并展示每条流程的得分和未达目标。公共发布会检查正确示例达标、错误示例未达标。复杂流程可以在整套 JSON 中提供参考动作。具体格式见 [AI 搭建手册](../src/trialoom/web/dist/environment-handbook.md#导入-trialoom)。
 
+## 和网站社区一起使用
+
+从[环境社区](https://trialoom.cv/community?lang=zh)复制某个版本的链接。打开「环境市场 → 从社区链接打开」，粘贴链接后可以先试跑正反例、另存为私有副本或复制并编辑。点击「保存到我的环境」或开始测试时，工作台核对版本并保存一份私有副本。已保存的副本可以在本机继续使用。
+
+从命令行将指定版本导入当前工作台时，使用 `uv run trialoom templates import-community meetings --revision 1`。整套导入不会启动模型测试。`templates list --visibility private` 返回最近一次导入的 `community` 来源。详情见[环境社区指南](COMMUNITY.md#中文指南)。
+
+通过 `serve --local` 启动的个人工作台和本项目 Docker Compose 默认读取 `https://trialoom.cv` 的公开版本。自建团队服务需设置 `TRIALOOM_COMMUNITY_URL`。显式设为空字符串可关闭在线读取。浏览器提交的链接必须来自所配置的社区。工作台仅向该社区请求指定的公开定义，不携带工作台令牌、模型密钥和运行报告。
+
 ## 自己的智能体与公共模板
 
 选择 DSH、其他 MCP 或 Python 接入方式，创建连接后可下载本次套件的 JSON 配置。
@@ -157,7 +165,7 @@ uv run --extra agent trialoom model-test --base-url https://api.example.com/v1 -
 - 默认只监听 `127.0.0.1`。普通 HTTP 模型地址只允许回环地址，外部模型使用 HTTPS。
 - 每次模型运行遵守空间工具预算、服务超时和模型请求上限。取消后停止当前模型任务；已发给模型服务的请求可能已产生消耗。
 - 网页整套测试可选择 1–10 轮，由服务端调度，关闭页面后仍继续执行；可重新连接查看进度或取消。服务重启后的未完成整套记录标记为已中断，保留各流程证据，不能按完整覆盖判定达标。
-- 当前市场是同一服务内的公共模板库，尚无账号自助注册、交易、审核或跨服务器市场。环境支持合成日历和记录读写规则；复杂业务工具需增加对应引擎。
+- 当前服务的公共库与官网社区分开。「发布整套到公共库」只影响当前服务。向官网投稿需要在网站上单独确认。工作台支持合成日历和记录读写规则，复杂业务工具需增加对应引擎。
 
 ## 相关接口
 
@@ -173,6 +181,8 @@ uv run --extra agent trialoom model-test --base-url https://api.example.com/v1 -
 | POST /v1/environments/rehearse | 用户 | 试跑各流程的正反例，返回实际工具操作、得分、完成声明和未达目标 |
 | POST /v1/environments/preview | 用户 | 接收单个流程 definition，返回全部目标达成及逐项未达成时的分数和阻断原因；使用实际计分规则，不创建测试空间 |
 | POST /v1/spaces/{id}/model | 空间所属用户 | 为新的活跃空间启动一次模型任务，返回 HTTP 202 |
+| GET /v1/community/{slug}/v/{revision} | 用户 | 只读预览公开整套环境，校验格式及大小 |
+| POST /v1/community/{slug}/v/{revision}/import | 用户 | 请求正文为 `{}` 或原始预览定义。核对版本后保存私有副本，预览不一致时返回 409 |
 | GET /v1/environment-suites | 用户 | 列出内置、私有和公共整套环境。自己的单点用例单独返回在 `single_points` |
 | GET /v1/environment-suites/{ref} | 用户 | 读取一套可见环境的全部测试点和完整定义 |
 | POST /v1/environments | 用户 | 保存自建整套环境，也兼容旧单点定义；发布与撤下接口作用于整个版本 |

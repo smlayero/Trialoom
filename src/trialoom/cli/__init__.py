@@ -254,6 +254,11 @@ def main() -> int:
     listing = tpl.add_parser("list")
     listing.add_argument("--visibility", choices=("public", "private", "preset"))
     listing.add_argument("--points", action="store_true", help="List standalone test points")
+    community = tpl.add_parser(
+        "import-community", help="Save one pinned community release as a private environment"
+    )
+    community.add_argument("slug", help="Environment identifier from its community page")
+    community.add_argument("--revision", required=True, help="Exact published version, e.g. 1")
     upload = tpl.add_parser("upload")
     upload.add_argument("file", type=Path)
     upload.add_argument(
@@ -484,6 +489,10 @@ def _templates(args: argparse.Namespace) -> int:
         print(json.dumps(result, ensure_ascii=True, indent=2))
         return 0 if result["status"] == "VALID" else 2
 
+    if args.operation == "import-community":
+        from trialoom.community import check_release_id
+
+        check_release_id(args.slug, args.revision)
     route = "v1/environments"
     upload = read_template_upload(args.file) if args.operation == "upload" else None
     data: dict[str, object]
@@ -500,6 +509,8 @@ def _templates(args: argparse.Namespace) -> int:
             if args.visibility:
                 items = [item for item in items if item["visibility"] == args.visibility]
             data = {"test_points" if args.points else "environments": items}
+        elif args.operation == "import-community":
+            data = host.request(f"v1/community/{args.slug}/v/{args.revision}/import", {})
         elif upload is not None:
             data = host.request(route, upload)
             if args.public:

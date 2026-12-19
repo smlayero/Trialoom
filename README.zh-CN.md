@@ -8,6 +8,7 @@
   <a href="#项目目标">项目目标</a> ·
   <a href="#一次业务测试怎么跑">测试流程</a> ·
   <a href="#快速开始">快速开始</a> ·
+  <a href="https://trialoom.cv/community?lang=zh">环境社区</a> ·
   <a href="#文档">文档</a>
 </p>
 
@@ -60,6 +61,21 @@ docker compose up --build -d --wait
 Docker 将环境和报告保存在命名卷中。[Docker 安装、更新与停止](docs/DOCKER.md)
 
 本机直接运行时，用 `uv run --extra agent trialoom serve --local` 启动即可自动进入本机账户。 [本机账户与团队管理](docs/CONSOLE.md)
+
+### 使用社区环境
+
+在[环境社区](https://trialoom.cv/community?lang=zh)选择一套业务环境，展开详情查看全部测试点、所需能力和验收门槛。启动工作台后点击「在本机打开」，或在「环境市场」选择「从社区链接打开」并粘贴版本链接。预览不会调用模型，可以先试跑正反例，再保存私有副本。
+
+也可以从仓库目录打开第二个终端，把[会议环境 v1](https://trialoom.cv/community/meetings/v/1?lang=zh)的全部测试点一次导入已启动的本机工作台。
+
+```bash
+uv run trialoom templates import-community meetings --revision 1
+uv run trialoom templates list --visibility private
+```
+
+Docker 用户可以运行 `docker compose exec trialoom trialoom templates import-community meetings --revision 1`。私有副本保留最近导入的来源和版本。导出 JSON 只包含环境本身。
+
+**分享自己的环境。** 使用模拟数据设计至少两个测试点，在编辑器点击「分享到社区」并核对正反例和文件内容。下载文件后，在[官网投稿](https://trialoom.cv/submit?lang=zh)选择业务领域并确认发布。使用 GitHub 或 Google 登录后可以收藏、讨论或在「我的发布」更新环境。工作台和官网使用独立账号。旧链接仍指向原版本。[社区使用指南](docs/COMMUNITY.md#中文指南)
 
 ### 试跑离线 CLI
 

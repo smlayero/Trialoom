@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from urllib.request import (
     HTTPCookieProcessor,
     HTTPRedirectHandler,
+    OpenerDirector,
     ProxyHandler,
     Request,
     build_opener,
@@ -38,6 +39,14 @@ def check_base_url(url: str) -> None:
         raise ValueError("Use HTTPS or a loopback HTTP address")
     if address.username or address.password or address.query or address.fragment:
         raise ValueError("Use a base URL without credentials, query or fragment")
+
+
+def public_opener(origin: str) -> OpenerDirector:
+    """Use normal HTTPS proxy settings for public data. Keep localhost traffic local."""
+    check_base_url(origin)
+    address = urlsplit(origin)
+    local = address.hostname in {"localhost", "127.0.0.1", "::1"}
+    return build_opener(ProxyHandler({}) if local else ProxyHandler(), _NoRedirect())
 
 
 class RemoteHTTP:

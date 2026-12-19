@@ -285,15 +285,45 @@ class Library:
                 "CREATE TABLE IF NOT EXISTS publications "
                 "(ref TEXT PRIMARY KEY, owner TEXT NOT NULL, source TEXT NOT NULL)"
             )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS community_sources "
+                "(owner TEXT NOT NULL, ref TEXT NOT NULL, origin TEXT NOT NULL, "
+                "slug TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(owner,ref))"
+            )
 
-    def save(self, owner: str, definition: Template) -> tuple[bool, str]:
+    def save(
+        self,
+        owner: str,
+        definition: Template,
+        *,
+        source: tuple[str, str, int] | None = None,
+    ) -> tuple[bool, str]:
         ref = "private:" + digest(definition.model_dump(mode="json"))
         with closing(sqlite3.connect(self.path)) as db, db:
             cursor = db.execute(
                 "INSERT OR IGNORE INTO templates VALUES(?,?,?)",
                 (owner, ref, definition.model_dump_json()),
             )
+            if source is not None:
+                # Identical definitions share one private copy. Record the most recent
+                # explicit import without changing the package or any prior reports.
+                db.execute(
+                    "INSERT INTO community_sources(owner,ref,origin,slug,revision) "
+                    "VALUES(?,?,?,?,?) "
+                    "ON CONFLICT(owner,ref) DO UPDATE SET origin=excluded.origin, "
+                    "slug=excluded.slug,revision=excluded.revision",
+                    (owner, ref, *source),
+                )
             return cursor.rowcount == 1, ref
+
+    def sources(self, owner: str) -> dict[str, dict[str, str | int]]:
+        with closing(sqlite3.connect(self.path)) as db:
+            return {
+                ref: {"origin": origin, "slug": slug, "revision": revision}
+                for ref, origin, slug, revision in db.execute(
+                    "SELECT ref,origin,slug,revision FROM community_sources WHERE owner=?", (owner,)
+                )
+            }
 
     def entries(self, owner: str, ref: str | None = None) -> dict[str, Template]:
         with closing(sqlite3.connect(self.path)) as db:

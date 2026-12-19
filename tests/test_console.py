@@ -10,6 +10,7 @@ from urllib.request import OpenerDirector, urlopen
 import pytest
 from test_remote import ALICE, BOB, ROOT, api, server, start, wait_result
 
+from trialoom.console import asset
 from trialoom.remote import ApiError, community_release
 
 
@@ -25,6 +26,10 @@ def test_community_release_reads_a_pinned_complete_suite(monkeypatch):
 
     def download(self, url, *, timeout):
         assert url == origin + "/community/support-workflows/v/1/download"
+        headers = dict(self.addheaders)
+        assert headers["User-Agent"].startswith("Trialoom-Workbench/")
+        assert headers["Accept"] == "application/json"
+        assert {"Authorization", "Cookie"}.isdisjoint(headers)
         return BytesIO(payload)
 
     monkeypatch.setattr(OpenerDirector, "open", download)
@@ -36,11 +41,24 @@ def test_community_release_reads_a_pinned_complete_suite(monkeypatch):
         assert error.value.status == status
 
 
+def test_console_links_to_the_configured_community(monkeypatch):
+    monkeypatch.setenv("TRIALOOM_COMMUNITY_URL", "http://127.0.0.1:8787/")
+    page = asset("/")
+    assert page and b'href="http://127.0.0.1:8787/community"' in page[0]
+    for invalid in ("https://user:pass@example.com", "https://example.com/internal", "invalid"):
+        monkeypatch.setenv("TRIALOOM_COMMUNITY_URL", invalid)
+        page = asset("/console/")
+        assert page and b'href="https://trialoom.cv/community"' in page[0]
+
+
 def test_console_assets_and_environment_validation(tmp_path):
     with server(tmp_path) as url:
         for path, mime in (
             ("/", "text/html"),
             ("/console/", "text/html"),
+            ("/console/fold.svg", "image/svg+xml"),
+            ("/console/landscape.svg", "image/svg+xml"),
+            ("/console/studies.svg", "image/svg+xml"),
             ("/console/app.js", "text/javascript"),
             ("/console/instruments.js", "text/javascript"),
             ("/console/test-rig.webp", "image/webp"),

@@ -26,6 +26,7 @@ def main() -> None:
         if not any(name.endswith(".dist-info/licenses/LICENSE") for name in names):
             raise ValueError("wheel is missing the license")
         for required in (
+            "trialoom/community.py",
             "trialoom/environments/builtin.py",
             "trialoom/environments/records.py",
             "trialoom/contracts/http.py",
@@ -42,6 +43,9 @@ def main() -> None:
             "trialoom/suites.py",
             "trialoom/web/dist/index.html",
             "trialoom/web/dist/styles.css",
+            "trialoom/web/dist/fold.svg",
+            "trialoom/web/dist/landscape.svg",
+            "trialoom/web/dist/studies.svg",
             "trialoom/web/dist/app.js",
             "trialoom/web/dist/instruments.js",
             "trialoom/web/dist/test-rig.webp",
