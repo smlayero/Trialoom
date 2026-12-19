@@ -8,6 +8,7 @@ import re
 from contextlib import closing
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 from threading import Thread
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -29,6 +30,13 @@ class Server(ThreadingHTTPServer):
         self.loop = asyncio.get_running_loop()
         self.service = service
         super().__init__(address, Handler)
+
+    def server_bind(self) -> None:
+        # HTTPServer resolves the bound IP back to a hostname on the event loop.
+        # Trialoom only needs the bound address and the OS-assigned port.
+        TCPServer.server_bind(self)
+        self.server_name = str(self.server_address[0])
+        self.server_port = self.server_address[1]
 
 
 class Handler(BaseHTTPRequestHandler):

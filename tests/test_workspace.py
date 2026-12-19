@@ -1,5 +1,6 @@
 import asyncio
 import json
+import socket
 import subprocess
 import sys
 from contextlib import closing
@@ -61,6 +62,20 @@ async def test_workspace_lock_covers_initialization_aliases_and_shutdown(tmp_pat
         await serve(local, 0, host="0.0.0.0")
     with closing(workspace(root)):
         pass
+
+
+async def test_listening_on_loopback_does_not_depend_on_reverse_dns(tmp_path, monkeypatch):
+    def unexpected_lookup(*args):
+        pytest.fail("A numeric bind address does not need a hostname lookup")
+
+    monkeypatch.setattr(socket, "getfqdn", unexpected_lookup)
+    monkeypatch.setattr(socket, "gethostbyaddr", unexpected_lookup)
+    with (
+        closing(workspace(tmp_path)) as host,
+        http_server.Server(("127.0.0.1", 0), host) as listener,
+    ):
+        assert listener.server_name == "127.0.0.1"
+        assert listener.server_port == listener.socket.getsockname()[1] > 0
 
 
 async def test_shutdown_keeps_workspace_until_inflight_http_handlers_finish(tmp_path, monkeypatch):
